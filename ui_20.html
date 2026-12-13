@@ -2,13 +2,18 @@
 <!--
   ui_20.html
   ----------
-  Chat UI for the Enterprise Agentic AI Assistant. Served by FastAPI at /.
-  Calls POST /ask and GET /analytics. No frameworks, no build step.
+  Chat UI with login. Served by FastAPI at /.
+
+  Flow:
+    1. Page loads -> check localStorage for a session token.
+    2. No token -> show login screen.
+    3. Valid token -> show chat; user's name + role come from /me.
+    4. 401 on any API call -> drop token, show login again.
 
   Interview talking point:
-  "The UI is a single static file served by the same FastAPI process.
-  It talks to the same /ask and /analytics endpoints the tests hit, so
-  there's no separate backend for the UI."
+  "The role is never chosen in the UI. The user logs in; the server
+  returns their role; the UI just displays it. /ask trusts the session,
+  not the request body. That's how RBAC actually works in production."
 -->
 <html lang="en">
 <head>
@@ -24,16 +29,129 @@
       display: flex;
       flex-direction: column;
     }
+
+    /* ----------------------------------------------------------------
+       Login screen
+    ---------------------------------------------------------------- */
+    #loginScreen {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #1f2937 0%, #111827 100%);
+    }
+    .login-card {
+      background: white;
+      padding: 32px;
+      border-radius: 12px;
+      width: 360px;
+      box-shadow: 0 20px 25px -5px rgba(0,0,0,0.3);
+    }
+    .login-card h1 {
+      font-size: 20px;
+      margin-bottom: 6px;
+    }
+    .login-card .subtitle {
+      color: #6b7280;
+      font-size: 13px;
+      margin-bottom: 20px;
+    }
+    .login-card label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: #374151;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin: 12px 0 6px;
+    }
+    .login-card input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      font-size: 14px;
+      outline: none;
+    }
+    .login-card input:focus { border-color: #2563eb; }
+    .login-card button {
+      width: 100%;
+      margin-top: 20px;
+      padding: 12px;
+      background: #2563eb;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .login-card button:hover { background: #1d4ed8; }
+    .login-error {
+      color: #991b1b;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      padding: 8px 12px;
+      border-radius: 6px;
+      margin-top: 12px;
+      font-size: 13px;
+      display: none;
+    }
+    .demo-users {
+      margin-top: 20px;
+      padding: 12px;
+      background: #f9fafb;
+      border-radius: 6px;
+      font-size: 11px;
+      color: #6b7280;
+      line-height: 1.6;
+    }
+    .demo-users b { color: #374151; }
+
+    /* ----------------------------------------------------------------
+       Main app (post-login)
+    ---------------------------------------------------------------- */
+    #appScreen { flex: 1; display: none; flex-direction: column; }
     header {
       background: #1f2937;
       color: white;
-      padding: 16px 24px;
+      padding: 14px 24px;
       display: flex;
       justify-content: space-between;
       align-items: center;
     }
-    header h1 { font-size: 18px; font-weight: 600; }
-    header .subtitle { font-size: 12px; color: #9ca3af; margin-top: 2px; }
+    header h1 { font-size: 17px; font-weight: 600; }
+    header .subtitle { font-size: 11px; color: #9ca3af; margin-top: 2px; }
+    .user-pill {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #374151;
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-size: 13px;
+    }
+    .user-pill .role-tag {
+      background: #4b5563;
+      color: #d1d5db;
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .logout-btn {
+      background: transparent;
+      color: #9ca3af;
+      border: 1px solid #4b5563;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      margin-left: 10px;
+    }
+    .logout-btn:hover { background: #374151; color: white; }
+
     .main {
       flex: 1;
       display: grid;
@@ -43,7 +161,6 @@
       overflow: hidden;
     }
 
-    /* Chat panel */
     .chat-panel {
       background: white;
       border-radius: 10px;
@@ -76,7 +193,6 @@
     .msg.bot {
       align-self: flex-start;
       background: #f3f4f6;
-      color: #111827;
       border-bottom-left-radius: 4px;
     }
     .msg.denied {
@@ -104,38 +220,29 @@
     .badge.denied { background: #fee2e2; color: #991b1b; }
     .empty-state {
       color: #9ca3af;
-      font-size: 14px;
+      font-size: 13px;
       text-align: center;
       padding: 40px 20px;
+      line-height: 1.7;
     }
 
-    /* Form */
     .form-area {
       border-top: 1px solid #e5e7eb;
       padding: 14px 16px;
       background: #fafafa;
-    }
-    .form-row {
-      display: grid;
-      grid-template-columns: 1fr 140px 120px;
-      gap: 8px;
-      margin-bottom: 8px;
-    }
-    .form-row-send {
       display: grid;
       grid-template-columns: 1fr 100px;
       gap: 8px;
     }
-    input, select {
+    .form-area input {
       padding: 10px 12px;
       border: 1px solid #d1d5db;
       border-radius: 8px;
       font-size: 14px;
-      font-family: inherit;
       outline: none;
     }
-    input:focus, select:focus { border-color: #2563eb; }
-    button {
+    .form-area input:focus { border-color: #2563eb; }
+    .form-area button {
       background: #2563eb;
       color: white;
       border: none;
@@ -144,12 +251,9 @@
       font-size: 14px;
       font-weight: 600;
       cursor: pointer;
-      font-family: inherit;
     }
-    button:hover { background: #1d4ed8; }
-    button:disabled { background: #9ca3af; cursor: not-allowed; }
+    .form-area button:disabled { background: #9ca3af; cursor: not-allowed; }
 
-    /* Analytics panel */
     .analytics-panel {
       background: white;
       border-radius: 10px;
@@ -176,11 +280,7 @@
       letter-spacing: 0.5px;
       margin-bottom: 4px;
     }
-    .stat-value {
-      font-size: 24px;
-      font-weight: 700;
-      color: #111827;
-    }
+    .stat-value { font-size: 22px; font-weight: 700; }
     .stat-bar {
       display: flex;
       justify-content: space-between;
@@ -189,93 +289,173 @@
       color: #4b5563;
     }
     .stat-bar b { color: #111827; }
-    .hint {
-      font-size: 11px;
-      color: #9ca3af;
-      margin-top: 4px;
-    }
+    .hint { font-size: 11px; color: #9ca3af; margin-top: 4px; }
   </style>
 </head>
 <body>
 
-  <header>
-    <div>
-      <h1>Enterprise Agentic AI Assistant</h1>
-      <div class="subtitle">Multi-agent routing for HR, Legal, and IT</div>
-    </div>
-    <div class="subtitle">FastAPI &middot; Mock Workday &middot; Mock LLM</div>
-  </header>
+  <!-- ================= LOGIN ================= -->
+  <div id="loginScreen">
+    <div class="login-card">
+      <h1>Enterprise AI Assistant</h1>
+      <div class="subtitle">Sign in to continue</div>
 
-  <div class="main">
+      <form id="loginForm">
+        <label for="username">Username</label>
+        <input id="username" type="text" value="priya" autocomplete="username" required>
 
-    <!-- Chat -->
-    <div class="chat-panel">
-      <div id="messages" class="messages">
-        <div class="empty-state">
-          Ask a question below. Try:<br><br>
-          &ldquo;How many leave days do I have?&rdquo; (as employee E1001)<br>
-          &ldquo;Reset my password, email priya@acme.com&rdquo;<br>
-          &ldquo;What is our NDA policy?&rdquo; (try as employee, then as manager)
-        </div>
-      </div>
+        <label for="password">Password</label>
+        <input id="password" type="password" value="priya123" autocomplete="current-password" required>
 
-      <form id="askForm" class="form-area">
-        <div class="form-row">
-          <input id="userName" placeholder="Your name" value="Priya" required>
-          <select id="role">
-            <option value="employee">employee</option>
-            <option value="manager">manager</option>
-            <option value="hr_admin">hr_admin</option>
-            <option value="legal_admin">legal_admin</option>
-            <option value="it_admin">it_admin</option>
-          </select>
-          <input id="employeeId" placeholder="Employee ID (opt)" value="E1001">
-        </div>
-        <div class="form-row-send">
-          <input id="query" placeholder="Ask a question..." required autofocus>
-          <button type="submit" id="sendBtn">Send</button>
-        </div>
+        <div id="loginError" class="login-error"></div>
+
+        <button type="submit">Log in</button>
       </form>
+
+      <div class="demo-users">
+        <b>Demo users</b><br>
+        priya / priya123 &nbsp;&middot;&nbsp; employee<br>
+        rahul / rahul123 &nbsp;&middot;&nbsp; manager<br>
+        meera / meera123 &nbsp;&middot;&nbsp; hr_admin<br>
+        alex / alex123 &nbsp;&middot;&nbsp; legal_admin<br>
+        sam / sam123 &nbsp;&middot;&nbsp; it_admin
+      </div>
     </div>
+  </div>
 
-    <!-- Analytics -->
-    <div class="analytics-panel">
-      <h2>Adoption Analytics</h2>
+  <!-- ================= APP ================= -->
+  <div id="appScreen">
+    <header>
+      <div>
+        <h1>Enterprise Agentic AI Assistant</h1>
+        <div class="subtitle">Multi-agent routing for HR, Legal, and IT</div>
+      </div>
+      <div style="display:flex; align-items:center;">
+        <div class="user-pill">
+          <span id="userName">—</span>
+          <span class="role-tag" id="userRole">—</span>
+        </div>
+        <button class="logout-btn" id="logoutBtn">Logout</button>
+      </div>
+    </header>
 
-      <div class="stat">
-        <div class="stat-label">Total requests handled</div>
-        <div class="stat-value" id="statTotal">0</div>
+    <div class="main">
+      <div class="chat-panel">
+        <div id="messages" class="messages">
+          <div class="empty-state" id="emptyState">
+            Ask a question below. Try:<br><br>
+            &ldquo;How many leave days do I have?&rdquo;<br>
+            &ldquo;Reset my password, email priya@acme.com&rdquo;<br>
+            &ldquo;What is our NDA policy?&rdquo;
+          </div>
+        </div>
+        <form id="askForm" class="form-area">
+          <input id="query" placeholder="Ask a question..." required autocomplete="off">
+          <button type="submit" id="sendBtn">Send</button>
+        </form>
       </div>
 
-      <div class="stat">
-        <div class="stat-label">Estimated minutes saved</div>
-        <div class="stat-value" id="statMinutes">0</div>
-        <div class="hint">~10 min per auto-answered ticket</div>
-      </div>
-
-      <div class="stat">
-        <div class="stat-label">By department</div>
-        <div id="statDept"></div>
-      </div>
-
-      <div class="stat">
-        <div class="stat-label">By status</div>
-        <div id="statStatus"></div>
+      <div class="analytics-panel">
+        <h2>Adoption Analytics</h2>
+        <div class="stat">
+          <div class="stat-label">Total requests handled</div>
+          <div class="stat-value" id="statTotal">0</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Estimated minutes saved</div>
+          <div class="stat-value" id="statMinutes">0</div>
+          <div class="hint">~10 min per auto-answered ticket</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">By department</div>
+          <div id="statDept"></div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">By status</div>
+          <div id="statStatus"></div>
+        </div>
       </div>
     </div>
   </div>
 
 <script>
+  const TOKEN_KEY = "ea_token";
+
+  // ---------- helpers ----------
+  function getToken() { return localStorage.getItem(TOKEN_KEY); }
+  function setToken(t) { localStorage.setItem(TOKEN_KEY, t); }
+  function clearToken() { localStorage.removeItem(TOKEN_KEY); }
+
+  async function apiFetch(path, options = {}) {
+    const headers = { ...(options.headers || {}) };
+    const token = getToken();
+    if (token) headers["Authorization"] = "Bearer " + token;
+    if (options.body) headers["Content-Type"] = "application/json";
+    const resp = await fetch(path, { ...options, headers });
+    if (resp.status === 401) {
+      clearToken();
+      showLogin();
+      throw new Error("unauthorized");
+    }
+    return resp;
+  }
+
+  // ---------- screen switching ----------
+  function showLogin() {
+    document.getElementById("loginScreen").style.display = "flex";
+    document.getElementById("appScreen").style.display   = "none";
+  }
+  function showApp(user) {
+    document.getElementById("loginScreen").style.display = "none";
+    document.getElementById("appScreen").style.display   = "flex";
+    document.getElementById("userName").textContent = user.name;
+    document.getElementById("userRole").textContent = user.role;
+    document.getElementById("query").focus();
+    refreshAnalytics();
+  }
+
+  // ---------- login ----------
+  document.getElementById("loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const username = document.getElementById("username").value.trim();
+    const password = document.getElementById("password").value;
+    const errEl = document.getElementById("loginError");
+    errEl.style.display = "none";
+
+    try {
+      const r = await fetch("/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      if (!r.ok) {
+        const data = await r.json().catch(() => ({}));
+        errEl.textContent = data.detail || "Login failed";
+        errEl.style.display = "block";
+        return;
+      }
+      const data = await r.json();
+      setToken(data.token);
+      showApp(data.user);
+    } catch (err) {
+      errEl.textContent = "Network error";
+      errEl.style.display = "block";
+    }
+  });
+
+  // ---------- logout ----------
+  document.getElementById("logoutBtn").addEventListener("click", async () => {
+    try { await apiFetch("/logout", { method: "POST" }); } catch {}
+    clearToken();
+    showLogin();
+  });
+
+  // ---------- chat ----------
   const messagesEl = document.getElementById("messages");
-  const form       = document.getElementById("askForm");
-  const sendBtn    = document.getElementById("sendBtn");
-  let firstMessage = true;
+  const emptyStateEl = document.getElementById("emptyState");
 
   function addMessage(cls, text, meta) {
-    if (firstMessage) {
-      messagesEl.innerHTML = "";
-      firstMessage = false;
-    }
+    if (emptyStateEl && emptyStateEl.parentNode) emptyStateEl.remove();
     const div = document.createElement("div");
     div.className = "msg " + cls;
     div.textContent = text;
@@ -289,51 +469,23 @@
     messagesEl.scrollTop = messagesEl.scrollHeight;
   }
 
-  async function refreshAnalytics() {
-    try {
-      const r = await fetch("/analytics");
-      const data = await r.json();
-      const s = data.summary;
-      document.getElementById("statTotal").textContent   = s.total_requests;
-      document.getElementById("statMinutes").textContent = s.estimated_minutes_saved;
-
-      const dept = document.getElementById("statDept");
-      dept.innerHTML = "";
-      Object.entries(s.by_department).forEach(([k, v]) => {
-        dept.innerHTML += `<div class="stat-bar">${k}<b>${v}</b></div>`;
-      });
-
-      const status = document.getElementById("statStatus");
-      status.innerHTML = "";
-      Object.entries(s.by_status).forEach(([k, v]) => {
-        status.innerHTML += `<div class="stat-bar">${k}<b>${v}</b></div>`;
-      });
-    } catch (err) {
-      console.error("analytics refresh failed", err);
-    }
-  }
-
-  form.addEventListener("submit", async (e) => {
+  document.getElementById("askForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const query      = document.getElementById("query").value.trim();
-    const userName   = document.getElementById("userName").value.trim();
-    const role       = document.getElementById("role").value;
-    const employeeId = document.getElementById("employeeId").value.trim() || null;
+    const queryEl = document.getElementById("query");
+    const query = queryEl.value.trim();
     if (!query) return;
+    const sendBtn = document.getElementById("sendBtn");
 
     addMessage("user", query);
-    document.getElementById("query").value = "";
+    queryEl.value = "";
     sendBtn.disabled = true;
 
     try {
-      const resp = await fetch("/ask", {
+      const r = await apiFetch("/ask", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          query, user_name: userName, role, employee_id: employeeId,
-        }),
+        body: JSON.stringify({ query }),
       });
-      const data = await resp.json();
+      const data = await r.json();
 
       const badges = [];
       if (data.department) badges.push(`<span class="badge dept">${data.department}</span>`);
@@ -342,22 +494,51 @@
         badges.push(`<span class="badge pii">PII: ${p}</span>`);
       });
 
-      addMessage(
-        data.status === "denied" ? "bot denied" : "bot",
-        data.answer,
-        badges.join(""),
-      );
-      await refreshAnalytics();
+      addMessage(data.status === "denied" ? "bot denied" : "bot", data.answer, badges.join(""));
+      refreshAnalytics();
     } catch (err) {
-      addMessage("bot denied", "Request failed: " + err.message);
+      if (err.message !== "unauthorized") {
+        addMessage("bot denied", "Request failed: " + err.message);
+      }
     } finally {
       sendBtn.disabled = false;
-      document.getElementById("query").focus();
+      queryEl.focus();
     }
   });
 
-  // Load initial analytics
-  refreshAnalytics();
+  // ---------- analytics ----------
+  async function refreshAnalytics() {
+    try {
+      const r = await apiFetch("/analytics");
+      const data = await r.json();
+      const s = data.summary;
+      document.getElementById("statTotal").textContent   = s.total_requests;
+      document.getElementById("statMinutes").textContent = s.estimated_minutes_saved;
+      const dept = document.getElementById("statDept");
+      dept.innerHTML = "";
+      Object.entries(s.by_department).forEach(([k, v]) => {
+        dept.innerHTML += `<div class="stat-bar">${k}<b>${v}</b></div>`;
+      });
+      const status = document.getElementById("statStatus");
+      status.innerHTML = "";
+      Object.entries(s.by_status).forEach(([k, v]) => {
+        status.innerHTML += `<div class="stat-bar">${k}<b>${v}</b></div>`;
+      });
+    } catch (err) { /* already handled */ }
+  }
+
+  // ---------- boot ----------
+  async function boot() {
+    if (!getToken()) { showLogin(); return; }
+    try {
+      const r = await apiFetch("/me");
+      const user = await r.json();
+      showApp(user);
+    } catch {
+      showLogin();
+    }
+  }
+  boot();
 </script>
 
 </body>
