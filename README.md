@@ -1,16 +1,6 @@
----
-title: Enterprise Agentic AI Assistant
-emoji: 🤖
-colorFrom: blue
-colorTo: indigo
-sdk: docker
-app_port: 7860
-pinned: true
-license: mit
-short_description: Multi-agent AI assistant for HR, Legal, and IT with RBAC and Responsible AI guardrails.
----
-
 # Enterprise Agentic AI Assistant
+
+**Live demo:** https://enterprise-agentic-ai-assistant.vercel.app — demo login credentials are shown on the login screen.
 
 A multi-agent AI assistant that automates HR, Legal, and IT employee requests,
 built to reduce manual ticket triage. An employee asks a question in natural
@@ -18,8 +8,6 @@ language; a **router agent** applies safety guardrails, then dispatches to a
 **specialist agent** (HR, Legal, or IT). Each specialist pulls grounded context
 from its own source — the HR agent also calls a **Workday connector** — and
 returns a cited answer.
-
-**Try the live demo** — demo login credentials are shown on the login screen.
 
 > Note: Workday does not provide individual testing accounts, so this demo uses
 > a mocked Workday portal and API responses with realistic fictional data. The
