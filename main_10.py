@@ -21,12 +21,13 @@ from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Depends
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from router_agent_8 import route
 from analytics_9 import summary, recent
 from auth_21 import login, logout, get_user_from_token
 from approvals_23 import list_approvals, decide
+from tools_27 import list_tools, execute_tool, ToolError
 
 app = FastAPI(
     title="Enterprise Agentic AI Assistant",
@@ -151,3 +152,67 @@ def decide_approval(
     if result is None:
         raise HTTPException(status_code=404, detail="Approval not found")
     return result
+
+
+# ---------------------------------------------------------------------------
+# Automation lifecycle: tools, evaluation, integrations, opportunities
+# ---------------------------------------------------------------------------
+@app.get("/tools")
+def tools(user: dict = Depends(current_user)):
+    """Structured tool registry metadata (names, descriptions, schemas)."""
+    return {"tools": list_tools()}
+
+
+@app.get("/eval")
+def evaluation(user: dict = Depends(current_user)):
+    """Run the golden-case evaluation harness (routing/guardrails/tasks)."""
+    return execute_tool("run_evaluation")
+
+
+@app.get("/integrations")
+def integrations(user: dict = Depends(current_user)):
+    """Connector health for Workday / ServiceNow / SharePoint (mock demo)."""
+    return execute_tool("check_integration_health")
+
+
+class OpportunityRequest(BaseModel):
+    process_name: str
+    department: str = "Operations"
+    volume_per_month: float = Field(ge=0)
+    minutes_per_task: float = Field(ge=0)
+    error_rate_pct: float = Field(ge=0, le=100)
+    systems_count: int = Field(ge=1)
+
+
+@app.post("/opportunities")
+def score_opportunity(req: OpportunityRequest, user: dict = Depends(current_user)):
+    """Score an automation opportunity and recommend a workflow."""
+    try:
+        score = execute_tool(
+            "score_automation_opportunity",
+            volume_per_month=req.volume_per_month,
+            minutes_per_task=req.minutes_per_task,
+            error_rate_pct=req.error_rate_pct,
+            systems_count=req.systems_count,
+        )
+    except ToolError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return {
+        "process_name": req.process_name,
+        "department": req.department,
+        **score,
+        "recommended_workflow": [
+            "Intake: capture the request with structured fields.",
+            "Validate: data-quality and policy checks before acting.",
+            "Agent step: classify, enrich, prepare the transaction via APIs.",
+            "Human-in-the-loop: approve exceptions and every write action.",
+            "Execute + log: write to the system of record with an audit trail.",
+            "Monitor: adoption, denial rate, latency, and business outcome.",
+        ],
+        "controls": [
+            "Least-privilege service accounts per connector",
+            "PII masking before any LLM call",
+            "RBAC by role; human approval for writes",
+            "Audit logging and evaluation gate before promotion",
+        ],
+    }

@@ -9,18 +9,22 @@ settings live in one place and the rest of the code stays clean."
 """
 
 # Departments our agents know about
-DEPARTMENTS = ["HR", "LEGAL", "IT"]
+DEPARTMENTS = ["HR", "LEGAL", "IT", "AUTOMATION", "QA", "MONITORING"]
 
 # Roles allowed in the system (used by RBAC)
 ROLES = ["employee", "manager", "hr_admin", "legal_admin", "it_admin"]
 
 # Which roles can access which department's knowledge base
+# AUTOMATION / QA / MONITORING are open to every demo role so the full
+# automation lifecycle can be showcased in one login. In production,
+# QA and MONITORING would be restricted to analyst/admin roles.
+_SHOWCASE = ["AUTOMATION", "QA", "MONITORING"]
 ROLE_ACCESS = {
-    "employee":    ["HR", "IT"],              # regular employees: HR + IT self-service
-    "manager":     ["HR", "IT", "LEGAL"],     # managers also see legal policies
-    "hr_admin":    ["HR"],
-    "legal_admin": ["LEGAL"],
-    "it_admin":    ["IT"],
+    "employee":    ["HR", "IT"] + _SHOWCASE,              # regular employees: HR + IT self-service
+    "manager":     ["HR", "IT", "LEGAL"] + _SHOWCASE,     # managers also see legal policies
+    "hr_admin":    ["HR"] + _SHOWCASE,
+    "legal_admin": ["LEGAL"] + _SHOWCASE,
+    "it_admin":    ["IT"] + _SHOWCASE,
 }
 
 # LLM settings (we use a mock LLM by default so the demo runs without a key)

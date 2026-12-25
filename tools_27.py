@@ -1,0 +1,278 @@
+"""
+tools_27.py
+-----------
+Structured tool registry for the Enterprise Agentic AI Assistant.
+
+Agents call tools through execute_tool() instead of reaching into modules
+directly. Each tool declares a name, a human-readable description, and a
+JSON-schema-style input schema, so the same registry can back an API
+listing (GET /tools), an MCP server, or LLM tool-calling in production.
+
+Note: lookup_policy is a deterministic policy lookup over a small curated
+knowledge base. It is deliberately NOT a RAG/vector-search system.
+"""
+
+from analytics_9 import summary as analytics_summary
+from approvals_23 import create_approval
+from knowledge_base_2 import search_kb
+from workday_connector_6 import get_leave_balance as _workday_leave_balance
+
+
+class ToolError(Exception):
+    """Raised for unknown tools or invalid tool arguments."""
+
+
+# ---------------------------------------------------------------------------
+# Tool handlers
+# ---------------------------------------------------------------------------
+def _get_leave_balance(employee_id: str) -> dict:
+    return {
+        "employee_id": employee_id,
+        "leave_balance_days": _workday_leave_balance(employee_id),
+        "source": "Workday connector (mock mode in demo)",
+    }
+
+
+def _lookup_policy(department: str, query: str) -> dict:
+    hit = search_kb(department, query)
+    return {
+        "department": department.upper(),
+        "found": hit is not None,
+        "answer": hit,
+        "source": "Deterministic policy lookup (curated knowledge base)",
+    }
+
+
+def _create_access_ticket(user: dict, resource: str) -> dict:
+    ticket = create_approval(user, resource)
+    return {"ticket": ticket, "status": ticket["status"]}
+
+
+def score_automation_opportunity(
+    volume_per_month: float,
+    minutes_per_task: float,
+    error_rate_pct: float,
+    systems_count: int,
+) -> dict:
+    """Deterministically score an automation opportunity.
+
+    Assumptions (stated in the result so the estimate is auditable):
+    automation can absorb 70% of the manual handling time; the rest stays
+    with humans for exceptions and approvals.
+    """
+    if volume_per_month < 0 or minutes_per_task < 0:
+        raise ToolError("volume_per_month and minutes_per_task must be >= 0")
+    if not 0 <= error_rate_pct <= 100:
+        raise ToolError("error_rate_pct must be between 0 and 100")
+    if systems_count < 1:
+        raise ToolError("systems_count must be at least 1")
+
+    automation_coverage = 0.70
+    gross_hours = volume_per_month * minutes_per_task / 60.0
+    hours_saved = round(gross_hours * automation_coverage, 2)
+
+    # Priority score 0-100 from transparent components.
+    hours_component = min(50.0, hours_saved * 1.5)
+    error_component = min(25.0, error_rate_pct * 1.5)
+    systems_component = min(15.0, systems_count * 3.0)
+    volume_component = 10.0 if volume_per_month >= 100 else volume_per_month / 10.0
+    priority = round(
+        min(100.0, hours_component + error_component + systems_component + volume_component)
+    )
+
+    if priority >= 70:
+        band = "high"
+        recommendation = "Automate now: run a pilot with human-in-the-loop approvals."
+    elif priority >= 45:
+        band = "medium"
+        recommendation = "Validate first: prototype, measure baseline, then decide."
+    else:
+        band = "low"
+        recommendation = "Monitor: low return today; revisit if volume or errors grow."
+
+    return {
+        "hours_saved_per_month": hours_saved,
+        "gross_manual_hours_per_month": round(gross_hours, 2),
+        "priority_score": priority,
+        "recommendation_band": band,
+        "recommendation": recommendation,
+        "assumptions": [
+            "Automation absorbs 70% of manual handling time; exceptions stay human.",
+            "Volume, minutes per task, and error rate are as supplied by the requester.",
+            "Estimate excludes build/run cost; validate in a pilot before scaling.",
+        ],
+        "score_components": {
+            "hours_saved": round(hours_component, 1),
+            "error_reduction": round(error_component, 1),
+            "systems_integration": round(systems_component, 1),
+            "volume": round(volume_component, 1),
+        },
+    }
+
+
+def _run_evaluation() -> dict:
+    # Lazy import: eval_28 imports the router, which imports agents,
+    # which import this module. Importing here avoids the cycle.
+    from eval_28 import run_evaluation
+
+    return run_evaluation()
+
+
+def _get_adoption_metrics() -> dict:
+    return analytics_summary()
+
+
+def check_integration_health() -> dict:
+    """Mock connector health for the enterprise systems this demo models.
+
+    Latencies are simulated deterministic values for the demo; in
+    production each connector would run a real authenticated ping.
+    """
+    return {
+        "mode": "mock",
+        "integrations": [
+            {
+                "name": "Workday",
+                "status": "ok",
+                "mode": "mock",
+                "latency_ms": 42,
+                "capabilities": ["get_employee", "get_leave_balance", "apply_leave"],
+            },
+            {
+                "name": "ServiceNow",
+                "status": "ok",
+                "mode": "mock",
+                "latency_ms": 58,
+                "capabilities": ["create_ticket", "list_approvals", "decide_approval"],
+            },
+            {
+                "name": "SharePoint",
+                "status": "ok",
+                "mode": "mock",
+                "latency_ms": 35,
+                "capabilities": ["lookup_policy", "access_request"],
+            },
+        ],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Registry
+# ---------------------------------------------------------------------------
+def _schema(properties: dict, required: list[str]) -> dict:
+    return {"type": "object", "properties": properties, "required": required}
+
+
+TOOLS: dict[str, dict] = {
+    "get_leave_balance": {
+        "name": "get_leave_balance",
+        "description": "Get an employee's current leave balance from the Workday connector.",
+        "input_schema": _schema(
+            {"employee_id": {"type": "string"}}, ["employee_id"]
+        ),
+        "handler": _get_leave_balance,
+    },
+    "lookup_policy": {
+        "name": "lookup_policy",
+        "description": "Deterministic lookup of a curated HR/Legal/IT policy entry with citation.",
+        "input_schema": _schema(
+            {
+                "department": {"type": "string"},
+                "query": {"type": "string"},
+            },
+            ["department", "query"],
+        ),
+        "handler": _lookup_policy,
+    },
+    "create_access_ticket": {
+        "name": "create_access_ticket",
+        "description": "Create a human-in-the-loop access approval ticket (never auto-grants).",
+        "input_schema": _schema(
+            {
+                "user": {"type": "object"},
+                "resource": {"type": "string"},
+            },
+            ["user", "resource"],
+        ),
+        "handler": _create_access_ticket,
+    },
+    "score_automation_opportunity": {
+        "name": "score_automation_opportunity",
+        "description": "Score an automation opportunity: hours saved, priority, recommendation.",
+        "input_schema": _schema(
+            {
+                "volume_per_month": {"type": "number"},
+                "minutes_per_task": {"type": "number"},
+                "error_rate_pct": {"type": "number"},
+                "systems_count": {"type": "integer"},
+            },
+            ["volume_per_month", "minutes_per_task", "error_rate_pct", "systems_count"],
+        ),
+        "handler": score_automation_opportunity,
+    },
+    "run_evaluation": {
+        "name": "run_evaluation",
+        "description": "Run the golden-case evaluation harness (routing, guardrails, task completion).",
+        "input_schema": _schema({}, []),
+        "handler": _run_evaluation,
+    },
+    "get_adoption_metrics": {
+        "name": "get_adoption_metrics",
+        "description": "Adoption analytics: request volume, department mix, denials, estimated minutes saved.",
+        "input_schema": _schema({}, []),
+        "handler": _get_adoption_metrics,
+    },
+    "check_integration_health": {
+        "name": "check_integration_health",
+        "description": "Connector health for Workday, ServiceNow, and SharePoint (mock in demo).",
+        "input_schema": _schema({}, []),
+        "handler": check_integration_health,
+    },
+}
+
+_TYPE_CHECKS = {
+    "string": lambda v: isinstance(v, str),
+    "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+    "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+    "object": lambda v: isinstance(v, dict),
+    "boolean": lambda v: isinstance(v, bool),
+}
+
+
+def list_tools() -> list[dict]:
+    """Registry metadata without handlers (safe to expose via API)."""
+    return [
+        {
+            "name": tool["name"],
+            "description": tool["description"],
+            "input_schema": tool["input_schema"],
+        }
+        for tool in TOOLS.values()
+    ]
+
+
+def execute_tool(name: str, **kwargs):
+    """Validate arguments against the tool schema, then run the handler."""
+    tool = TOOLS.get(name)
+    if tool is None:
+        raise ToolError(f"Unknown tool: {name}. Available: {sorted(TOOLS)}")
+
+    schema = tool["input_schema"]
+    properties = schema.get("properties", {})
+
+    for required in schema.get("required", []):
+        if required not in kwargs:
+            raise ToolError(f"Tool {name} missing required argument: {required}")
+
+    for key, value in kwargs.items():
+        if key not in properties:
+            raise ToolError(f"Tool {name} got unexpected argument: {key}")
+        expected = properties[key].get("type")
+        check = _TYPE_CHECKS.get(expected)
+        if check is not None and not check(value):
+            raise ToolError(
+                f"Tool {name} argument {key} must be {expected}, "
+                f"got {type(value).__name__}"
+            )
+
+    return tool["handler"](**kwargs)

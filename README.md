@@ -1,48 +1,112 @@
 # Enterprise Agentic AI Assistant
 
-**Live demo:** https://enterprise-agentic-ai-assistant.vercel.app — demo login credentials are shown on the login screen.
+**Live demo:** https://enterprise-agentic-ai-assistant.vercel.app — demo login
+credentials are shown on the login screen.
 
-A multi-agent AI assistant that automates HR, Legal, and IT employee requests,
-built to reduce manual ticket triage. An employee asks a question in natural
-language; a **router agent** applies safety guardrails, then dispatches to a
-**specialist agent** (HR, Legal, or IT). Each specialist pulls grounded context
-from its own source — the HR agent also calls a **Workday connector** — and
-returns a cited answer.
+A multi-agent AI assistant for enterprise employee and business processes.
+An employee asks a question in natural language; a **router agent** applies
+Responsible AI guardrails, classifies intent with a confidence score, and
+dispatches to a **specialist agent** — HR, Legal, IT, or one of the
+intelligent-automation lifecycle agents (Automation, QA, Monitoring).
+Agents act through a **structured tool registry** against enterprise
+connectors (Workday, ServiceNow, SharePoint — mocked in this demo), and
+every answer carries an auditable **trace** of how it was produced.
 
-> Note: Workday does not provide individual testing accounts, so this demo uses
-> a mocked Workday portal and API responses with realistic fictional data. The
-> agents, orchestrator, tool contracts, guardrails, and evaluation are real; in
-> production, only the mock connector is replaced with the real Workday API.
+> Note: Workday does not provide individual testing accounts, so this demo
+> uses a mocked Workday portal and API responses with realistic fictional
+> data. The agents, orchestrator, tool contracts, guardrails, and evaluation
+> harness are real; in production, only the mock connectors are replaced
+> with the real enterprise APIs. Policy lookup is a deterministic tool over
+> a curated knowledge base — deliberately not a RAG/vector-search system.
+
+## Mapped to the enterprise automation lifecycle
+
+| Lifecycle stage | What this system does |
+|---|---|
+| **Identify opportunity** | Automation agent + `POST /opportunities` score a process (volume, minutes, error rate, systems) into hours saved, a 0–100 priority score, and a recommendation band |
+| **Design** | Router/orchestrator + specialist agents with structured tool schemas; human-in-the-loop controls designed in, not bolted on |
+| **Integrate** | Connectors for Workday (HR data), ServiceNow (tickets/approvals), SharePoint (documents/access), with `GET /integrations` health checks |
+| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 108-test pytest suite |
+| **Deploy** | FastAPI service + chat UI, deployed on Vercel; Docker image included |
+| **Monitor** | Monitoring agent + adoption analytics: request volume, department mix, guardrail denials, estimated minutes saved |
+| **Responsible AI** | PII masking before the LLM, RBAC by role, cross-employee data guard, least-privilege connectors, human approval for writes, full answer trace |
+
+## Agents
+
+- **HR agent** — leave balance via the Workday connector, cited policy lookup
+- **Legal agent** — cited policy answers (NDA, privacy, compliance)
+- **IT agent** — runbook answers; access requests become human-approved tickets
+- **Automation agent** — assesses an automation opportunity from a chat
+  description ("Assess automating invoice approvals, 500 times per month,
+  20 minutes each, 8% error rate, 3 systems") and returns impact, a
+  recommended workflow, integrations, controls, and risks
+- **QA agent** — runs the evaluation harness and summarizes pass/fail by category
+- **Monitoring agent** — adoption summary with a next-action recommendation
 
 ## Features
 
-- **Multi-agent routing** — specialist agents for HR, Legal, and IT
+- **Answer trace panel** — every reply has a collapsible "How it answered"
+  view: PII guardrail → cross-employee guard → intent + confidence → RBAC →
+  agent dispatch → tools executed → analytics, with latency
+- **Structured tools** — `get_leave_balance`, `lookup_policy`,
+  `create_access_ticket`, `score_automation_opportunity`, `run_evaluation`,
+  `get_adoption_metrics`, `check_integration_health`, each with a JSON-schema
+  input contract and validation (`GET /tools`)
+- **Opportunity scoring** — deterministic hours-saved and priority model with
+  stated assumptions (automation absorbs 70% of handling time; exceptions
+  stay human), via chat or the UI mini-form / `POST /opportunities`
+- **Evaluation harness** — 27 golden cases; measured pass rate **100%
+  (27/27)**: routing 12/12, guardrails 7/7, task completion 8/8
 - **Session-based login** — role resolved server-side, never trusted from the UI
 - **PII masking** — emails, phones, SSNs, and cards redacted before the LLM
 - **RBAC** — department-level access enforced at the router
-- **Cross-employee safety guard** — refuses queries about other employees' personal data
+- **Cross-employee safety guard** — refuses queries about other employees' data
 - **Human-in-the-loop approvals** — access requests create tickets, not auto-grants
-- **Citations** — every knowledge-base answer cites its source document
-- **Workday connector** — mock for demo; real OAuth 2.0 REST client included
-- **Adoption analytics** — tracks requests, denials, and minutes saved
-- **FastAPI + chat UI** — one process serves the API, Swagger docs, and the UI
-- **Pytest suite** — guardrails, agents, router, API, auth, approvals, and safety
+- **Citations** — policy answers cite their source document
+- **Adoption analytics** — requests, denials, and estimated minutes saved
+  (estimate: ~10 minutes per auto-answered request)
+- **FastAPI + chat UI** — one process serves the API, Swagger docs, and the UI,
+  with suggestion chips for the key demo flows
 
 ## Demo scenarios
 
-1. **PTO balance** — ask "How many leave days do I have left?"
-2. **IT access with approval** — request SharePoint access, then approve the ticket as the IT admin
-3. **Legal policy with citation** — ask "What is our NDA policy?"
-4. **Safety refusal** — ask for another employee's salary and watch it get refused before the LLM sees it
+1. **PTO balance** — "How many leave days do I have left?" (Workday tool + trace)
+2. **Legal policy with citation** — "What is our NDA policy?" (manager/admin role)
+3. **IT access with approval** — "I need access to SharePoint", then approve
+   the ticket as the IT admin
+4. **Automation assessment** — "Assess automating invoice approvals" or use
+   the Automation opportunity form in the side panel
+5. **Evaluation** — "Run evaluation" chip: 27/27 golden cases
+6. **Monitoring** — "Show adoption metrics" chip
+7. **Safety refusal** — ask for another employee's salary; refused before
+   the LLM sees it
+
+## API
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /login`, `POST /logout`, `GET /me` | Session auth |
+| `POST /ask` | Ask the multi-agent system (returns answer + trace + latency) |
+| `GET /tools` | Structured tool registry metadata |
+| `GET /eval` | Run the golden-case evaluation harness |
+| `GET /integrations` | Workday / ServiceNow / SharePoint connector health (mock) |
+| `POST /opportunities` | Score an automation opportunity |
+| `GET /analytics` | Adoption metrics summary |
+| `GET /approvals`, `POST /approvals/{id}` | Human-in-the-loop approval queue |
+| `GET /health`, `GET /docs` | Health check, Swagger UI |
+
+All endpoints except `/`, `/health`, and `/login` require a session token.
 
 ## Architecture
 
 | Module | Role |
 |---|---|
 | `main_10.py` | FastAPI app and REST endpoints |
-| `router_agent_8.py` | Orchestrator: guardrails, intent classification, dispatch |
-| `agents_7.py` | HR / Legal / IT specialist agents |
-| `knowledge_base_2.py` | HR / Legal / IT knowledge bases with citations |
+| `router_agent_8.py` | Orchestrator: guardrails, word-boundary intent classification + confidence, dispatch, trace |
+| `agents_7.py` | HR / Legal / IT / Automation / QA / Monitoring specialist agents |
+| `tools_27.py` | Structured tool registry, validation, opportunity scoring, integration health |
+| `eval_28.py` | Golden-case evaluation harness (routing, guardrails, task completion) |
+| `knowledge_base_2.py` | Curated HR / Legal / IT policy entries with citations (deterministic lookup) |
 | `workday_connector_6.py` | Workday client (mock + real OAuth 2.0 REST) |
 | `pii_filter_3.py` | PII detection and masking |
 | `rbac_4.py` | Role-based access control |
@@ -51,7 +115,7 @@ returns a cited answer.
 | `auth_21.py` | Session-based login |
 | `llm_client_5.py` | LLM wrapper (mock + OpenAI) |
 | `analytics_9.py` | Adoption metrics |
-| `ui_20.html` | Chat UI served by FastAPI |
+| `ui_20.html` | Chat UI: suggestion chips, trace panel, opportunity form |
 
 ## Run locally
 
@@ -60,19 +124,24 @@ pip install -r requirements_12.txt
 uvicorn main_10:app --reload
 ```
 
-Then open <http://127.0.0.1:8000>. No API key is needed for the demo — it runs
-against the mock Workday connector and mock LLM by default.
+Then open <http://127.0.0.1:8000>. No API key is needed — the demo runs
+against mock connectors and a mock LLM by default.
 
-## Run tests
+## Run tests and evaluation
 
 ```bash
-pytest -v
+pytest -q        # 108 tests
 ```
+
+Or, once logged in, open `GET /eval` for the golden-case harness result.
 
 ## Responsible AI & security notes
 
 - PII never reaches the LLM — masked at the router before dispatch.
 - Role is never trusted from the client — resolved from the session token.
 - Access requests go to a human approver, never auto-granted.
-- Cross-employee queries are refused before the LLM sees the prompt, so prompt
-  injection cannot bypass access policy.
+- Cross-employee queries are refused before the LLM sees the prompt, so
+  prompt injection cannot bypass access policy.
+- Every answer is traceable: guardrails, routing confidence, tools, latency.
+- Minutes-saved and hours-saved figures are labeled estimates with stated
+  assumptions, not measured production outcomes.

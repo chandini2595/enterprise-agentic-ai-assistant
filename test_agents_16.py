@@ -20,8 +20,10 @@ def reset_workday_state():
     yield
 
 
-def test_registry_contains_all_three_departments():
-    assert set(AGENTS.keys()) == {"HR", "LEGAL", "IT"}
+def test_registry_contains_all_departments():
+    assert set(AGENTS.keys()) == {
+        "HR", "LEGAL", "IT", "AUTOMATION", "QA", "MONITORING",
+    }
 
 
 def test_hr_agent_includes_live_leave_balance_from_workday():

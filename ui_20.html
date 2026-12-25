@@ -290,6 +290,23 @@
     }
     .stat-bar b { color: #111827; }
     .hint { font-size: 11px; color: #9ca3af; margin-top: 4px; }
+    .msg { white-space: pre-wrap; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px 0; background: #fafafa; }
+    .chip { border: 1px solid #bfdbfe; background: #eff6ff; color: #1e40af;
+            border-radius: 999px; padding: 5px 11px; font-size: 12px; cursor: pointer; }
+    .chip:hover { background: #dbeafe; }
+    details.trace { margin-top: 10px; border-top: 1px dashed #d1d5db; padding-top: 8px; }
+    details.trace summary { cursor: pointer; font-size: 12px; font-weight: 600; color: #374151; }
+    .trace-step { font-size: 12px; color: #4b5563; padding: 3px 0 3px 14px; position: relative; }
+    .trace-step::before { content: "›"; position: absolute; left: 2px; color: #2563eb; font-weight: 700; }
+    .trace-step b { color: #111827; }
+    .opp-form label { display: block; font-size: 11px; font-weight: 600; color: #374151;
+                      text-transform: uppercase; letter-spacing: 0.4px; margin: 10px 0 4px; }
+    .opp-form input { width: 100%; padding: 8px 10px; border: 1px solid #d1d5db;
+                      border-radius: 8px; font-size: 13px; outline: none; }
+    .opp-form button { width: 100%; margin-top: 14px; padding: 10px; background: #2563eb;
+                       color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; }
+    .opp-result { margin-top: 12px; font-size: 13px; line-height: 1.55; color: #1f2937; }
   </style>
 </head>
 <body>
@@ -328,7 +345,7 @@
     <header>
       <div>
         <h1>Enterprise Agentic AI Assistant</h1>
-        <div class="subtitle">Multi-agent routing for HR, Legal, and IT</div>
+        <div class="subtitle">Multi-agent routing for HR, Legal, IT + automation, QA &amp; monitoring</div>
       </div>
       <div style="display:flex; align-items:center;">
         <div class="user-pill">
@@ -348,6 +365,14 @@
             &ldquo;Reset my password, email priya@acme.com&rdquo;<br>
             &ldquo;What is our NDA policy?&rdquo;
           </div>
+        </div>
+        <div class="chips" id="chips">
+          <button type="button" class="chip" data-query="How many leave days do I have left?">Leave balance</button>
+          <button type="button" class="chip" data-query="What is our NDA policy?">NDA policy</button>
+          <button type="button" class="chip" data-query="I need access to SharePoint">SharePoint access request</button>
+          <button type="button" class="chip" data-query="Assess automating invoice approvals, 500 times per month, 20 minutes each, 8% error rate, 3 systems">Assess automating invoice approvals</button>
+          <button type="button" class="chip" id="chipEval">Run evaluation</button>
+          <button type="button" class="chip" id="chipMetrics">Show adoption metrics</button>
         </div>
         <form id="askForm" class="form-area">
           <input id="query" placeholder="Ask a question..." required autocomplete="off">
@@ -373,6 +398,23 @@
         <div class="stat">
           <div class="stat-label">By status</div>
           <div id="statStatus"></div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Automation opportunity</div>
+          <form id="oppForm" class="opp-form">
+            <label for="oppProcess">Process</label>
+            <input id="oppProcess" value="Invoice approvals" required>
+            <label for="oppVolume">Volume / month</label>
+            <input id="oppVolume" type="number" min="0" value="500" required>
+            <label for="oppMinutes">Minutes per task</label>
+            <input id="oppMinutes" type="number" min="0" value="20" required>
+            <label for="oppError">Error rate %</label>
+            <input id="oppError" type="number" min="0" max="100" value="8" required>
+            <label for="oppSystems">Systems involved</label>
+            <input id="oppSystems" type="number" min="1" value="3" required>
+            <button type="submit">Score opportunity</button>
+          </form>
+          <div id="oppResult" class="opp-result"></div>
         </div>
       </div>
     </div>
@@ -454,47 +496,63 @@
   const messagesEl = document.getElementById("messages");
   const emptyStateEl = document.getElementById("emptyState");
 
-  function addMessage(cls, text, meta) {
+  function addMessage(cls, text, meta, trace, latencyMs) {
     if (emptyStateEl && emptyStateEl.parentNode) emptyStateEl.remove();
     const div = document.createElement("div");
     div.className = "msg " + cls;
-    div.textContent = text;
+    const body = document.createElement("div");
+    body.textContent = text;
+    div.appendChild(body);
     if (meta) {
       const metaDiv = document.createElement("div");
       metaDiv.className = "meta";
       metaDiv.innerHTML = meta;
       div.appendChild(metaDiv);
     }
+    if (trace && trace.length) {
+      const details = document.createElement("details");
+      details.className = "trace";
+      const summary = document.createElement("summary");
+      summary.textContent = "How it answered" +
+        (latencyMs != null ? ` (${latencyMs} ms)` : "");
+      details.appendChild(summary);
+      trace.forEach(step => {
+        const row = document.createElement("div");
+        row.className = "trace-step";
+        const head = document.createElement("b");
+        head.textContent = `${step.step}. ${step.agent} · ${step.action} [${step.status}] `;
+        row.appendChild(head);
+        row.appendChild(document.createTextNode(step.detail || ""));
+        details.appendChild(row);
+      });
+      div.appendChild(details);
+    }
     messagesEl.appendChild(div);
     messagesEl.scrollTop = messagesEl.scrollHeight;
   }
 
-  document.getElementById("askForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const queryEl = document.getElementById("query");
-    const query = queryEl.value.trim();
-    if (!query) return;
+  async function sendQuery(query) {
     const sendBtn = document.getElementById("sendBtn");
-
     addMessage("user", query);
-    queryEl.value = "";
     sendBtn.disabled = true;
-
     try {
       const r = await apiFetch("/ask", {
         method: "POST",
         body: JSON.stringify({ query }),
       });
       const data = await r.json();
-
       const badges = [];
       if (data.department) badges.push(`<span class="badge dept">${data.department}</span>`);
       badges.push(`<span class="badge ${data.status === 'denied' ? 'denied' : 'ok'}">${data.status}</span>`);
+      if (data.confidence != null) {
+        badges.push(`<span class="badge dept">confidence ${data.confidence}</span>`);
+      }
       (data.pii_detected || []).forEach(p => {
         badges.push(`<span class="badge pii">PII: ${p}</span>`);
       });
-
-      addMessage(data.status === "denied" ? "bot denied" : "bot", data.answer, badges.join(""));
+      addMessage(
+        data.status === "denied" ? "bot denied" : "bot",
+        data.answer, badges.join(""), data.trace, data.latency_ms);
       refreshAnalytics();
     } catch (err) {
       if (err.message !== "unauthorized") {
@@ -502,7 +560,78 @@
       }
     } finally {
       sendBtn.disabled = false;
-      queryEl.focus();
+      document.getElementById("query").focus();
+    }
+  }
+
+  document.getElementById("askForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const queryEl = document.getElementById("query");
+    const query = queryEl.value.trim();
+    if (!query) return;
+    queryEl.value = "";
+    sendQuery(query);
+  });
+
+  document.querySelectorAll("#chips .chip[data-query]").forEach(chip => {
+    chip.addEventListener("click", () => sendQuery(chip.dataset.query));
+  });
+
+  document.getElementById("chipEval").addEventListener("click", async () => {
+    addMessage("user", "Run evaluation");
+    try {
+      const r = await apiFetch("/eval");
+      const d = await r.json();
+      const cats = Object.entries(d.by_category)
+        .map(([k, v]) => `${k}: ${v.passed}/${v.total}`).join(" · ");
+      addMessage("bot",
+        `Evaluation: ${d.passed}/${d.total} golden cases passed ` +
+        `(${Math.round(d.pass_rate * 100)}%). ${cats}.` +
+        (d.failures.length ? ` Failures: ${d.failures.map(f => f.id).join(", ")}` : " No failures."));
+    } catch (err) {
+      if (err.message !== "unauthorized") addMessage("bot denied", "Eval failed: " + err.message);
+    }
+  });
+
+  document.getElementById("chipMetrics").addEventListener("click", async () => {
+    addMessage("user", "Show adoption metrics");
+    try {
+      const r = await apiFetch("/analytics");
+      const s = (await r.json()).summary;
+      const dept = Object.entries(s.by_department)
+        .map(([k, v]) => `${k}: ${v}`).join(" · ") || "none yet";
+      addMessage("bot",
+        `Adoption: ${s.total_requests} total requests (${dept}). ` +
+        `Estimated minutes saved: ${s.estimated_minutes_saved} ` +
+        `(estimate: ~10 min per auto-answered request).`);
+      refreshAnalytics();
+    } catch (err) {
+      if (err.message !== "unauthorized") addMessage("bot denied", "Metrics failed: " + err.message);
+    }
+  });
+
+  document.getElementById("oppForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const resultEl = document.getElementById("oppResult");
+    resultEl.textContent = "Scoring…";
+    try {
+      const r = await apiFetch("/opportunities", {
+        method: "POST",
+        body: JSON.stringify({
+          process_name: document.getElementById("oppProcess").value.trim(),
+          department: "Operations",
+          volume_per_month: Number(document.getElementById("oppVolume").value),
+          minutes_per_task: Number(document.getElementById("oppMinutes").value),
+          error_rate_pct: Number(document.getElementById("oppError").value),
+          systems_count: Number(document.getElementById("oppSystems").value),
+        }),
+      });
+      const d = await r.json();
+      resultEl.textContent =
+        `${d.process_name}: priority ${d.priority_score}/100 (${d.recommendation_band}), ` +
+        `~${d.hours_saved_per_month} hours saved/month. ${d.recommendation}`;
+    } catch (err) {
+      if (err.message !== "unauthorized") resultEl.textContent = "Scoring failed: " + err.message;
     }
   });
 
