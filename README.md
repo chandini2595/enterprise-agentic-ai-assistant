@@ -4,9 +4,10 @@
 credentials are shown on the login screen.
 
 A multi-agent AI assistant for enterprise employee and business processes.
-An employee asks a question in natural language; a **router agent** applies
-Responsible AI guardrails, classifies intent with a confidence score, and
-dispatches to a **specialist agent** — HR, Legal, IT, or one of the
+An employee asks a question in natural language; a **LangGraph
+orchestrator** applies Responsible AI guardrails, classifies intent with a
+confidence score, and conditionally routes through a state graph to a
+**specialist agent node** — HR, Legal, IT, or one of the
 intelligent-automation lifecycle agents (Automation, QA, Monitoring).
 Agents act through a **structured tool registry** against enterprise
 connectors (Workday, ServiceNow, SharePoint — mocked in this demo), and
@@ -24,9 +25,9 @@ every answer carries an auditable **trace** of how it was produced.
 | Lifecycle stage | What this system does |
 |---|---|
 | **Identify opportunity** | Automation agent + `POST /opportunities` score a process (volume, minutes, error rate, systems) into hours saved, a 0–100 priority score, and a recommendation band |
-| **Design** | Router/orchestrator + specialist agents with structured tool schemas; human-in-the-loop controls designed in, not bolted on |
+| **Design** | LangGraph `StateGraph` orchestrator + specialist agent nodes with structured tool schemas; human-in-the-loop controls designed in, not bolted on |
 | **Integrate** | Connectors for Workday (HR data), ServiceNow (tickets/approvals), SharePoint (documents/access), with `GET /integrations` health checks |
-| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 108-test pytest suite |
+| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 118-test pytest suite |
 | **Deploy** | FastAPI service + chat UI, deployed on Vercel; Docker image included |
 | **Monitor** | Monitoring agent + adoption analytics: request volume, department mix, guardrail denials, estimated minutes saved |
 | **Responsible AI** | PII masking before the LLM, RBAC by role, cross-employee data guard, least-privilege connectors, human approval for writes, full answer trace |
@@ -46,8 +47,10 @@ every answer carries an auditable **trace** of how it was produced.
 ## Features
 
 - **Answer trace panel** — every reply has a collapsible "How it answered"
-  view: PII guardrail → cross-employee guard → intent + confidence → RBAC →
-  agent dispatch → tools executed → analytics, with latency
+  view of the LangGraph nodes that executed: `pii_guard` →
+  `cross_employee_guard` → `classify_intent` (+ confidence) → `rbac_check` →
+  specialist agent node → tools executed → `analytics_log`, with latency.
+  Denied requests show the conditional edge that short-circuited to analytics
 - **Structured tools** — `get_leave_balance`, `lookup_policy`,
   `create_access_ticket`, `score_automation_opportunity`, `run_evaluation`,
   `get_adoption_metrics`, `check_integration_health`, each with a JSON-schema
@@ -99,10 +102,44 @@ All endpoints except `/`, `/health`, and `/login` require a session token.
 
 ## Architecture
 
+Orchestration is a **LangGraph `StateGraph`** (`langgraph_agent_31.py`):
+typed state (query, user, safe query, department, confidence, answer,
+status, tools, trace) flows through guardrail, classification, and RBAC
+nodes, then a conditional edge dispatches to exactly one specialist agent
+node. Denied paths take a conditional edge straight to analytics — the
+specialist node never runs.
+
+```text
+START
+  -> pii_guard
+  -> cross_employee_guard --(denied)--> analytics_log -> END
+  -> classify_intent
+  -> rbac_check           --(denied)--> analytics_log -> END
+  -> conditional dispatch:
+       hr_agent | legal_agent | it_agent |
+       automation_agent | qa_agent | monitoring_agent
+  -> analytics_log -> END
+```
+
+The graph is compiled once at startup, without a checkpointer: the API is
+stateless per request (sessions live in the auth layer), and in-memory
+checkpoints would accumulate per request on serverless. For multi-turn
+conversations, compile with a checkpointer (MemorySaver locally, Postgres
+in production) and pass a `thread_id` per conversation.
+
+**LangSmith tracing (optional):** set `LANGSMITH_TRACING=true` and
+`LANGSMITH_API_KEY` in the environment (e.g. Vercel project env vars) and
+LangGraph sends each run's node tree, latency, and metadata to LangSmith
+automatically. No key is required to run the app or tests, and none is
+committed. PII is masked in the first graph node; as with any HR/Legal
+system, review what state fields an external tracer receives before
+enabling it in production.
+
 | Module | Role |
 |---|---|
 | `main_10.py` | FastAPI app and REST endpoints |
-| `router_agent_8.py` | Orchestrator: guardrails, word-boundary intent classification + confidence, dispatch, trace |
+| `langgraph_agent_31.py` | LangGraph `StateGraph`: nodes, conditional edges, trace, optional LangSmith |
+| `router_agent_8.py` | Word-boundary intent classification + confidence; `route()` entry point delegating to the graph |
 | `agents_7.py` | HR / Legal / IT / Automation / QA / Monitoring specialist agents |
 | `tools_27.py` | Structured tool registry, validation, opportunity scoring, integration health |
 | `eval_28.py` | Golden-case evaluation harness (routing, guardrails, task completion) |
@@ -130,7 +167,7 @@ against mock connectors and a mock LLM by default.
 ## Run tests and evaluation
 
 ```bash
-pytest -q        # 108 tests
+pytest -q        # 118 tests
 ```
 
 Or, once logged in, open `GET /eval` for the golden-case harness result.

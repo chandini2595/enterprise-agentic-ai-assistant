@@ -1,9 +1,10 @@
 """
 router_agent_8.py
 -----------------
-The orchestrator. It is itself an "agent" - its job is to look at an
-incoming query, decide which specialist agent should handle it, enforce
-RBAC, mask PII, and return a final answer with a step-by-step trace.
+Intent classification for the orchestrator. The orchestration itself
+(guardrails -> classify -> RBAC -> specialist dispatch -> analytics)
+now runs as a LangGraph StateGraph in langgraph_agent_31.py; route()
+below is the stable entry point the API, eval harness, and tests call.
 
 The trace (result["trace"]) makes every decision auditable: PII
 guardrail, cross-employee guard, intent classification with a
@@ -13,15 +14,6 @@ logging - plus total latency. The UI renders it as a collapsible
 """
 
 import re
-import time
-
-from agents_7 import AGENTS
-from pii_filter_3 import mask_pii
-from rbac_4 import enforce_access, AccessDenied
-from analytics_9 import log_request
-from config_1 import ENABLE_PII_FILTER, ENABLE_RBAC, ENABLE_ANALYTICS
-from personal_data_guard_24 import is_cross_employee_query
-from auth_21 import USERS
 
 
 # Keyword classifier with word-boundary matching, so "it" no longer
@@ -79,108 +71,17 @@ def classify_intent(query: str) -> str:
     return department
 
 
+
 def route(query: str, user: dict) -> dict:
     """
-    Main entry point. Returns a dict with the answer, metadata, an
-    ordered trace of every step, and total latency - so the API/UI can
-    show exactly how the answer was produced.
+    Main entry point. Delegates to the LangGraph StateGraph in
+    langgraph_agent_31.py and returns its result dict: answer,
+    department, status, confidence, tools_used, the ordered trace of
+    graph nodes, and total latency.
+
+    The import is lazy: langgraph_agent_31 imports classify_with_confidence
+    from this module, so importing it at module load would be circular.
     """
-    started = time.perf_counter()
-    trace: list[dict] = []
+    from langgraph_agent_31 import run_graph
 
-    def step(component: str, action: str, status: str, detail: str) -> None:
-        trace.append({
-            "step": len(trace) + 1,
-            "agent": component,
-            "action": action,
-            "status": status,
-            "detail": detail,
-        })
-
-    result = {
-        "query": query,
-        "user": user.get("name"),
-        "department": None,
-        "answer": None,
-        "pii_detected": [],
-        "status": "ok",
-        "confidence": None,
-        "tools_used": [],
-        "trace": trace,
-        "latency_ms": None,
-    }
-
-    def finish() -> dict:
-        result["latency_ms"] = round((time.perf_counter() - started) * 1000, 1)
-        return result
-
-    def log_analytics(department: str, status: str) -> None:
-        if ENABLE_ANALYTICS:
-            log_request(user, department, status=status)
-            step("analytics", "log_request", "ok",
-                 f"Logged {department} request with status '{status}'.")
-
-    # 1. Guardrail: mask PII before anything else sees the query
-    safe_query = query
-    if ENABLE_PII_FILTER:
-        safe_query, pii_found = mask_pii(query)
-        result["pii_detected"] = pii_found
-        step(
-            "guardrail:pii_filter", "mask_pii",
-            "masked" if pii_found else "ok",
-            f"Masked PII types: {pii_found}" if pii_found
-            else "No PII detected in query.",
-        )
-
-    # 2. Safety guardrail: block queries about other employees' personal data
-    blocked, reason = is_cross_employee_query(safe_query, user, USERS)
-    if blocked:
-        step("guardrail:personal_data", "cross_employee_check", "denied", reason)
-        result["status"]     = "denied"
-        result["department"] = "SAFETY"
-        result["answer"]     = reason
-        log_analytics("SAFETY", "denied")
-        return finish()
-    step("guardrail:personal_data", "cross_employee_check", "ok",
-         "Query is about the requester's own data.")
-
-    # 3. Classify which department should handle it
-    department, confidence, scores = classify_with_confidence(safe_query)
-    result["department"] = department
-    result["confidence"] = confidence
-    step(
-        "router", "classify_intent", "ok",
-        f"Routed to {department} with confidence {confidence:.2f} "
-        f"(scores: { {k: v for k, v in scores.items() if v} or 'no keyword match, default HR'}).",
-    )
-
-    # 4. RBAC check
-    if ENABLE_RBAC:
-        try:
-            enforce_access(user.get("role", "employee"), department)
-            step("guardrail:rbac", "enforce_access", "ok",
-                 f"Role '{user.get('role', 'employee')}' may access {department}.")
-        except AccessDenied as e:
-            step("guardrail:rbac", "enforce_access", "denied", str(e))
-            result["status"] = "denied"
-            result["answer"] = str(e)
-            log_analytics(department, "denied")
-            return finish()
-
-    # 5. Dispatch to the specialist agent
-    agent = AGENTS[department]
-    result["answer"] = agent.answer(safe_query, user)
-    tools_used = list(getattr(agent, "last_tools", []) or [])
-    result["tools_used"] = tools_used
-    step(
-        f"agent:{department.lower()}", "answer", "ok",
-        f"{type(agent).__name__} answered"
-        + (f" using tool(s): {', '.join(tools_used)}." if tools_used else "."),
-    )
-    for tool_name in tools_used:
-        step("tools", tool_name, "ok", f"Executed structured tool '{tool_name}'.")
-
-    # 6. Analytics
-    log_analytics(department, "ok")
-
-    return finish()
+    return run_graph(query, user)

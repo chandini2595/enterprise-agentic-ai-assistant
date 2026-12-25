@@ -8,3 +8,5 @@ openai==1.51.0
 # Dev / test dependencies
 pytest==8.3.3
 httpx==0.27.2
+# LangGraph orchestration (StateGraph in langgraph_agent_31.py)
+langgraph==1.3.6

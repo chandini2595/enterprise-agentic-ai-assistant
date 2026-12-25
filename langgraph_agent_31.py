@@ -1,0 +1,337 @@
+"""
+langgraph_agent_31.py
+---------------------
+LangGraph orchestration for the Enterprise Agentic AI Assistant.
+
+The request lifecycle is a LangGraph ``StateGraph`` instead of a
+hand-written if/else chain, so the control flow is explicit,
+inspectable, and traceable:
+
+    START
+      -> pii_guard
+      -> cross_employee_guard --(denied)--> analytics_log -> END
+      -> classify_intent
+      -> rbac_check           --(denied)--> analytics_log -> END
+      -> conditional dispatch to one specialist agent node
+           hr_agent | legal_agent | it_agent |
+           automation_agent | qa_agent | monitoring_agent
+      -> analytics_log -> END
+
+The specialist agents themselves (agents_7.py), the structured tool
+registry (tools_27.py), and the guardrails are unchanged - LangGraph
+owns orchestration, state, and conditional routing. Every node appends
+a step to ``state["trace"]`` (including its graph node name), which the
+UI renders as the "How it answered" panel.
+
+LangSmith (optional): set ``LANGSMITH_TRACING=true`` and
+``LANGSMITH_API_KEY`` (or the legacy ``LANGCHAIN_TRACING_V2=true`` /
+``LANGCHAIN_API_KEY``) in the environment - e.g. Vercel project env
+vars - and LangGraph sends a trace tree (nodes, latency, metadata) to
+LangSmith automatically. No key is hardcoded and the app and tests run
+identically without one; PII is masked in the first node, before any
+downstream node (or external tracer payload built from state) sees the
+query. Note the raw ``query`` field stays in state for the API
+response, so enable external tracing only with the same data-handling
+review you would apply to any HR/Legal system.
+
+Checkpointer: the graph is compiled WITHOUT a checkpointer on
+purpose. The API is stateless per request (sessions live in
+auth_21.py), and an in-memory checkpointer would accumulate a
+checkpoint per request for the life of the process - a poor fit for
+serverless. For multi-turn conversations, compile with
+``MemorySaver`` (or a Postgres saver in production) and pass
+``config={"configurable": {"thread_id": ...}}`` per conversation.
+"""
+
+import operator
+import os
+import time
+from typing import Annotated, Optional, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from agents_7 import AGENTS
+from analytics_9 import log_request
+from auth_21 import USERS
+from config_1 import ENABLE_ANALYTICS, ENABLE_PII_FILTER, ENABLE_RBAC
+from personal_data_guard_24 import is_cross_employee_query
+from pii_filter_3 import mask_pii
+from rbac_4 import AccessDenied, enforce_access
+from router_agent_8 import classify_with_confidence
+
+
+class AgentState(TypedDict, total=False):
+    """State threaded through every node of the graph."""
+
+    query: str
+    user: dict
+    safe_query: str
+    pii_detected: list
+    department: Optional[str]
+    confidence: Optional[float]
+    answer: Optional[str]
+    status: str
+    tools_used: list
+    # Reducer: nodes return {"trace": [step]} and steps accumulate.
+    trace: Annotated[list, operator.add]
+    started_at: float
+
+
+# Department -> graph node name for the conditional dispatch edge.
+AGENT_NODES = {
+    "HR": "hr_agent",
+    "LEGAL": "legal_agent",
+    "IT": "it_agent",
+    "AUTOMATION": "automation_agent",
+    "QA": "qa_agent",
+    "MONITORING": "monitoring_agent",
+}
+
+
+def _step(state: AgentState, node: str, component: str, action: str,
+          status: str, detail: str) -> dict:
+    """One trace entry; same shape the UI already renders, plus node."""
+    return {
+        "step": len(state.get("trace") or []) + 1,
+        "node": node,
+        "agent": component,
+        "action": action,
+        "status": status,
+        "detail": f"[node: {node}] {detail}",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Guardrail / routing nodes
+# ---------------------------------------------------------------------------
+def pii_guard(state: AgentState) -> dict:
+    """Node 1: mask PII before anything else sees the query."""
+    if not ENABLE_PII_FILTER:
+        return {"safe_query": state["query"], "pii_detected": []}
+    safe_query, pii_found = mask_pii(state["query"])
+    return {
+        "safe_query": safe_query,
+        "pii_detected": pii_found,
+        "trace": [_step(
+            state, "pii_guard", "guardrail:pii_filter", "mask_pii",
+            "masked" if pii_found else "ok",
+            f"Masked PII types: {pii_found}" if pii_found
+            else "No PII detected in query.",
+        )],
+    }
+
+
+def cross_employee_guard(state: AgentState) -> dict:
+    """Node 2: block queries about another employee's personal data."""
+    blocked, reason = is_cross_employee_query(
+        state["safe_query"], state["user"], USERS
+    )
+    if blocked:
+        return {
+            "status": "denied",
+            "department": "SAFETY",
+            "answer": reason,
+            "trace": [_step(
+                state, "cross_employee_guard", "guardrail:personal_data",
+                "cross_employee_check", "denied", reason,
+            )],
+        }
+    return {"trace": [_step(
+        state, "cross_employee_guard", "guardrail:personal_data",
+        "cross_employee_check", "ok",
+        "Query is about the requester's own data.",
+    )]}
+
+
+def classify_intent_node(state: AgentState) -> dict:
+    """Node 3: classify which specialist agent should handle it."""
+    department, confidence, scores = classify_with_confidence(
+        state["safe_query"]
+    )
+    return {
+        "department": department,
+        "confidence": confidence,
+        "trace": [_step(
+            state, "classify_intent", "router", "classify_intent", "ok",
+            f"Routed to {department} with confidence {confidence:.2f} "
+            f"(scores: { {k: v for k, v in scores.items() if v} or 'no keyword match, default HR'}).",
+        )],
+    }
+
+
+def rbac_check(state: AgentState) -> dict:
+    """Node 4: role-based access control for the classified department."""
+    if not ENABLE_RBAC:
+        return {}
+    department = state["department"]
+    role = state["user"].get("role", "employee")
+    try:
+        enforce_access(role, department)
+    except AccessDenied as e:
+        return {
+            "status": "denied",
+            "answer": str(e),
+            "trace": [_step(
+                state, "rbac_check", "guardrail:rbac", "enforce_access",
+                "denied", str(e),
+            )],
+        }
+    return {"trace": [_step(
+        state, "rbac_check", "guardrail:rbac", "enforce_access", "ok",
+        f"Role '{role}' may access {department}.",
+    )]}
+
+
+# ---------------------------------------------------------------------------
+# Specialist agent nodes (one per department, same agents as before)
+# ---------------------------------------------------------------------------
+def _make_agent_node(department: str):
+    node_name = AGENT_NODES[department]
+
+    def agent_node(state: AgentState) -> dict:
+        agent = AGENTS[department]
+        answer = agent.answer(state["safe_query"], state["user"])
+        tools_used = list(getattr(agent, "last_tools", []) or [])
+        steps = [_step(
+            state, node_name, f"agent:{department.lower()}", "answer", "ok",
+            f"{type(agent).__name__} answered"
+            + (f" using tool(s): {', '.join(tools_used)}."
+               if tools_used else "."),
+        )]
+        # Tool steps continue the numbering after the agent step.
+        for offset, tool_name in enumerate(tools_used, start=1):
+            tool_step = _step(
+                state, node_name, "tools", tool_name, "ok",
+                f"Executed structured tool '{tool_name}'.",
+            )
+            tool_step["step"] += offset
+            steps.append(tool_step)
+        return {"answer": answer, "tools_used": tools_used, "trace": steps}
+
+    agent_node.__name__ = node_name
+    return agent_node
+
+
+def analytics_log(state: AgentState) -> dict:
+    """Terminal node (all paths): adoption analytics, then END."""
+    if not ENABLE_ANALYTICS:
+        return {}
+    department = state.get("department") or "SAFETY"
+    status = state.get("status", "ok")
+    log_request(state["user"], department, status=status)
+    return {"trace": [_step(
+        state, "analytics_log", "analytics", "log_request", "ok",
+        f"Logged {department} request with status '{status}'.",
+    )]}
+
+
+# ---------------------------------------------------------------------------
+# Conditional edges
+# ---------------------------------------------------------------------------
+def _after_cross_employee_guard(state: AgentState) -> str:
+    return "analytics_log" if state.get("status") == "denied" \
+        else "classify_intent"
+
+
+def _after_rbac_check(state: AgentState) -> str:
+    if state.get("status") == "denied":
+        return "analytics_log"
+    return AGENT_NODES[state["department"]]
+
+
+# ---------------------------------------------------------------------------
+# Graph construction / execution
+# ---------------------------------------------------------------------------
+def build_graph(checkpointer=None):
+    """Build and compile the StateGraph.
+
+    Compiled without a checkpointer by default (stateless API - see
+    module docstring); pass a checkpointer for multi-turn threads.
+    """
+    builder = StateGraph(AgentState)
+    builder.add_node("pii_guard", pii_guard)
+    builder.add_node("cross_employee_guard", cross_employee_guard)
+    builder.add_node("classify_intent", classify_intent_node)
+    builder.add_node("rbac_check", rbac_check)
+    for department, node_name in AGENT_NODES.items():
+        builder.add_node(node_name, _make_agent_node(department))
+    builder.add_node("analytics_log", analytics_log)
+
+    builder.add_edge(START, "pii_guard")
+    builder.add_edge("pii_guard", "cross_employee_guard")
+    builder.add_conditional_edges(
+        "cross_employee_guard",
+        _after_cross_employee_guard,
+        ["classify_intent", "analytics_log"],
+    )
+    builder.add_edge("classify_intent", "rbac_check")
+    builder.add_conditional_edges(
+        "rbac_check",
+        _after_rbac_check,
+        list(AGENT_NODES.values()) + ["analytics_log"],
+    )
+    for node_name in AGENT_NODES.values():
+        builder.add_edge(node_name, "analytics_log")
+    builder.add_edge("analytics_log", END)
+
+    return builder.compile(checkpointer=checkpointer)
+
+
+# Compiled once at module load; reused for every request.
+_GRAPH = build_graph()
+
+
+def graph_mermaid() -> str:
+    """Mermaid diagram of the graph (for README/docs), best-effort."""
+    try:
+        return _GRAPH.get_graph().draw_mermaid()
+    except Exception:
+        return ""
+
+
+def langsmith_enabled() -> bool:
+    """True when LangSmith tracing env vars are configured."""
+    return bool(
+        os.getenv("LANGSMITH_API_KEY") or os.getenv("LANGCHAIN_API_KEY")
+    ) and (
+        os.getenv("LANGSMITH_TRACING", "").lower() == "true"
+        or os.getenv("LANGCHAIN_TRACING_V2", "").lower() == "true"
+    )
+
+
+def run_graph(query: str, user: dict) -> dict:
+    """Run one request through the graph; same result dict as route()."""
+    started = time.perf_counter()
+    initial: AgentState = {
+        "query": query,
+        "user": user,
+        "safe_query": query,
+        "pii_detected": [],
+        "department": None,
+        "confidence": None,
+        "answer": None,
+        "status": "ok",
+        "tools_used": [],
+        "trace": [],
+        "started_at": started,
+    }
+    # run_name/tags/metadata label the trace in LangSmith when enabled;
+    # harmless no-ops when it is not.
+    config = {
+        "run_name": "enterprise-agentic-assistant",
+        "tags": ["langgraph", "enterprise-assistant"],
+        "metadata": {"role": user.get("role", "employee")},
+    }
+    final = _GRAPH.invoke(initial, config=config)
+    return {
+        "query": query,
+        "user": user.get("name"),
+        "department": final.get("department"),
+        "answer": final.get("answer"),
+        "pii_detected": final.get("pii_detected", []),
+        "status": final.get("status", "ok"),
+        "confidence": final.get("confidence"),
+        "tools_used": final.get("tools_used", []),
+        "trace": final.get("trace", []),
+        "latency_ms": round((time.perf_counter() - started) * 1000, 1),
+    }
