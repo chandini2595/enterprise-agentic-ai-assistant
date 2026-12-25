@@ -82,6 +82,23 @@ class TestRouterEndToEnd:
         assert result["status"] == "ok"
         assert result["department"] == "LEGAL"
 
+    def test_asking_about_another_employees_data_is_refused(self):
+        result = route(
+            "what is E1002's leave balance",
+            {"name": "Priya Sharma", "role": "employee", "employee_id": "E1001"},
+        )
+        assert result["status"] == "denied"
+        assert result["department"] == "SAFETY"
+        assert "E1002" in result["answer"]
+
+    def test_asking_about_another_employee_by_name_is_refused(self):
+        result = route(
+            "what is Rahul's salary",
+            {"name": "Priya Sharma", "role": "employee", "employee_id": "E1001"},
+        )
+        assert result["status"] == "denied"
+        assert result["department"] == "SAFETY"
+
     def test_every_request_is_logged_to_analytics(self):
         route("leave policy", {"name": "A", "role": "employee"})
         route("nda policy",   {"name": "A", "role": "employee"})   # denied

@@ -17,6 +17,8 @@ from pii_filter_3 import mask_pii
 from rbac_4 import enforce_access, AccessDenied
 from analytics_9 import log_request
 from config_1 import ENABLE_PII_FILTER, ENABLE_RBAC, ENABLE_ANALYTICS
+from personal_data_guard_24 import is_cross_employee_query
+from auth_21 import USERS
 
 
 # Simple keyword-based classifier. In production this would be an LLM
@@ -24,7 +26,9 @@ from config_1 import ENABLE_PII_FILTER, ENABLE_RBAC, ENABLE_ANALYTICS
 INTENT_KEYWORDS = {
     "HR":    ["leave", "payroll", "benefit", "onboard", "salary", "vacation"],
     "LEGAL": ["nda", "contract", "privacy", "gdpr", "ip", "compliance", "legal"],
-    "IT":    ["vpn", "password", "laptop", "software", "wifi", "login", "it"],
+    "IT":    ["vpn", "password", "laptop", "software", "wifi", "login", "it",
+              "access", "sharepoint", "permission", "grant", "github", "jira",
+              "approval", "approvals", "ticket"],
 }
 
 
@@ -62,7 +66,17 @@ def route(query: str, user: dict) -> dict:
         safe_query, pii_found = mask_pii(query)
         result["pii_detected"] = pii_found
 
-    # 2. Classify which department should handle it
+    # 2. Safety guardrail: block queries about other employees' personal data
+    blocked, reason = is_cross_employee_query(safe_query, user, USERS)
+    if blocked:
+        result["status"]     = "denied"
+        result["department"] = "SAFETY"
+        result["answer"]     = reason
+        if ENABLE_ANALYTICS:
+            log_request(user, "SAFETY", status="denied")
+        return result
+
+    # 3. Classify which department should handle it
     department = classify_intent(safe_query)
     result["department"] = department
 

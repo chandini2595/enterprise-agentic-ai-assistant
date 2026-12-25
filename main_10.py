@@ -26,6 +26,7 @@ from pydantic import BaseModel
 from router_agent_8 import route
 from analytics_9 import summary, recent
 from auth_21 import login, logout, get_user_from_token
+from approvals_23 import list_approvals, decide
 
 app = FastAPI(
     title="Enterprise Agentic AI Assistant",
@@ -114,3 +115,39 @@ def ask(req: AskRequest, user: dict = Depends(current_user)):
 def analytics(user: dict = Depends(current_user)):
     """Adoption dashboard data. Also requires login."""
     return {"summary": summary(), "recent": recent(10)}
+
+
+# ---------------------------------------------------------------------------
+# Human-in-the-loop approvals (IT admin only)
+# ---------------------------------------------------------------------------
+class ApprovalDecision(BaseModel):
+    approve: bool
+
+
+def _require_it_admin(user: dict) -> None:
+    if user.get("role") != "it_admin":
+        raise HTTPException(status_code=403, detail="IT admin role required")
+
+
+@app.get("/approvals")
+def get_approvals(status: str | None = None, user: dict = Depends(current_user)):
+    """List approval tickets. IT admins see everything; others see only
+    their own."""
+    if user.get("role") == "it_admin":
+        return list_approvals(status=status)
+    return [a for a in list_approvals(status=status)
+            if a.get("requester_id") == user.get("employee_id")]
+
+
+@app.post("/approvals/{approval_id}")
+def decide_approval(
+    approval_id: str,
+    decision: ApprovalDecision,
+    user: dict = Depends(current_user),
+):
+    """Approve or reject a pending ticket. IT admin only."""
+    _require_it_admin(user)
+    result = decide(approval_id, user, decision.approve)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Approval not found")
+    return result
