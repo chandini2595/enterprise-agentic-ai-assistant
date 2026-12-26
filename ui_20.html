@@ -24,11 +24,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Enterprise Agentic AI Assistant</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2064%2064%27%3E%3Crect%20width%3D%2764%27%20height%3D%2764%27%20rx%3D%2714%27%20fill%3D%27%230f172a%27%2F%3E%3Ccircle%20cx%3D%2732%27%20cy%3D%2732%27%20r%3D%2720%27%20fill%3D%27none%27%20stroke%3D%27%2322d3ee%27%20stroke-width%3D%274%27%20stroke-linecap%3D%27round%27%20stroke-dasharray%3D%2794%2032%27%20transform%3D%27rotate%28-38%2032%2032%29%27%2F%3E%3Cpath%20d%3D%27M32%2032V14M32%2032h18M32%2032v18M32%2032H14%27%20stroke%3D%27%2367e8f9%27%20stroke-width%3D%273.5%27%20stroke-linecap%3D%27round%27%20opacity%3D%27.8%27%2F%3E%3Ccircle%20cx%3D%2732%27%20cy%3D%2711%27%20r%3D%276%27%20fill%3D%27%232dd4bf%27%2F%3E%3Ccircle%20cx%3D%2753%27%20cy%3D%2732%27%20r%3D%276%27%20fill%3D%27%2322d3ee%27%2F%3E%3Ccircle%20cx%3D%2732%27%20cy%3D%2753%27%20r%3D%276%27%20fill%3D%27%232dd4bf%27%2F%3E%3Ccircle%20cx%3D%2711%27%20cy%3D%2732%27%20r%3D%276%27%20fill%3D%27%2322d3ee%27%2F%3E%3Ccircle%20cx%3D%2732%27%20cy%3D%2732%27%20r%3D%2711%27%20fill%3D%27%23f59e0b%27%2F%3E%3Ccircle%20cx%3D%2732%27%20cy%3D%2732%27%20r%3D%274.5%27%20fill%3D%27%23fff%27%2F%3E%3Ccircle%20cx%3D%2732%27%20cy%3D%2732%27%20r%3D%271.9%27%20fill%3D%27%230f172a%27%2F%3E%3C%2Fsvg%3E">
   <style>
     :root {
       --indigo-950: #1e1b4b; --indigo-900: #312e81; --indigo-700: #4338ca;
       --indigo-600: #4f46e5; --violet-600: #7c3aed; --indigo-100: #e0e7ff;
       --indigo-50: #eef2ff; --slate-900: #0f172a; --slate-700: #334155;
+      /* Distinct color roles: navy sidebar, cyan/amber logo, indigo actions */
+      --navy-950: #0b1220; --navy-900: #0f172a; --navy-800: #1e293b;
+      --cyan-300: #67e8f9; --cyan-400: #22d3ee; --teal-400: #2dd4bf;
+      --amber-500: #f59e0b; --slate-300: #cbd5e1;
       --slate-500: #64748b; --slate-400: #94a3b8; --slate-200: #e2e8f0;
       --slate-100: #f1f5f9; --bg: #eef1f8; --card: #ffffff;
       --green-700: #047857; --green-100: #d1fae5;
@@ -71,9 +76,9 @@
       padding: 24px 16px;
       overflow-y: auto;
       background:
-        radial-gradient(720px 420px at 15% 10%, rgba(124,58,237,.45), transparent 60%),
-        radial-gradient(720px 480px at 85% 90%, rgba(79,70,229,.5), transparent 60%),
-        linear-gradient(135deg, var(--indigo-950) 0%, #1e293b 100%);
+        radial-gradient(720px 420px at 15% 10%, rgba(34,211,238,.20), transparent 60%),
+        radial-gradient(720px 480px at 85% 90%, rgba(245,158,11,.14), transparent 60%),
+        linear-gradient(135deg, var(--navy-950) 0%, var(--navy-800) 100%);
     }
     .login-card {
       background: var(--card);
@@ -87,11 +92,12 @@
     .brand-mark {
       width: 44px; height: 44px; flex: none;
       border-radius: 12px;
-      background: linear-gradient(135deg, var(--indigo-600), var(--violet-600));
+      background: var(--navy-900);
+      border: 1px solid rgba(103,232,249,.45);
       display: flex; align-items: center; justify-content: center;
-      box-shadow: 0 8px 16px -6px rgba(79,70,229,.55);
+      box-shadow: 0 8px 16px -6px rgba(15,23,42,.55);
     }
-    .brand-mark svg { width: 26px; height: 26px; }
+    .brand-mark svg { width: 34px; height: 34px; }
     .login-card h1 { font-size: 21px; font-weight: 700; letter-spacing: -.01em; }
     .login-card .subtitle { color: var(--slate-500); font-size: 13.5px; margin-top: 2px; }
     .login-card label {
@@ -179,40 +185,40 @@
       width: 252px; flex: none;
       display: flex; flex-direction: column;
       padding: 22px 16px 16px;
-      color: #e0e7ff;
+      color: var(--slate-300);
       background:
-        radial-gradient(420px 300px at 0% 0%, rgba(124,58,237,.5), transparent 65%),
-        linear-gradient(180deg, var(--indigo-950), #171433 70%);
+        radial-gradient(420px 300px at 0% 0%, rgba(34,211,238,.14), transparent 65%),
+        linear-gradient(180deg, var(--navy-900), var(--navy-950) 70%);
     }
     .sidebar .brand { margin-bottom: 6px; padding: 0 6px; }
     .sidebar .brand-name { font-size: 15.5px; font-weight: 700; color: #fff; line-height: 1.25; }
-    .sidebar .brand-sub { font-size: 11.5px; color: #a5b4fc; margin-top: 2px; }
+    .sidebar .brand-sub { font-size: 11.5px; color: #7dd3fc; margin-top: 2px; }
     .nav { margin-top: 26px; display: flex; flex-direction: column; gap: 4px; }
     .nav-label {
       font-size: 10.5px; font-weight: 700; letter-spacing: .09em;
-      text-transform: uppercase; color: #818cf8;
+      text-transform: uppercase; color: var(--cyan-300);
       padding: 0 10px; margin-bottom: 6px;
     }
     .nav a {
       display: flex; align-items: center; gap: 10px;
       padding: 9px 10px;
       border-radius: 10px;
-      color: #c7d2fe;
+      color: var(--slate-300);
       text-decoration: none;
       font-size: 13.5px; font-weight: 550;
       transition: background .15s, color .15s;
     }
     .nav a:hover { background: rgba(255,255,255,.08); color: #fff; }
-    .nav a.active { background: rgba(255,255,255,.13); color: #fff; }
+    .nav a.active { background: rgba(34,211,238,.14); color: #fff; box-shadow: inset 2px 0 0 var(--cyan-400); }
     .nav a svg { width: 17px; height: 17px; flex: none; opacity: .9; }
     .sidebar-spacer { flex: 1; }
     .guardrail-note {
       margin: 0 2px 14px;
       padding: 12px;
-      border: 1px solid rgba(165,180,252,.28);
+      border: 1px solid rgba(103,232,249,.25);
       border-radius: 12px;
-      background: rgba(255,255,255,.05);
-      font-size: 11.5px; line-height: 1.55; color: #c7d2fe;
+      background: rgba(255,255,255,.04);
+      font-size: 11.5px; line-height: 1.55; color: var(--slate-300);
     }
     .guardrail-note b { color: #fff; }
     .user-card {
@@ -220,13 +226,13 @@
       padding: 12px;
       border-radius: 14px;
       background: rgba(255,255,255,.07);
-      border: 1px solid rgba(165,180,252,.22);
+      border: 1px solid rgba(148,163,184,.25);
     }
     .avatar {
       width: 38px; height: 38px; flex: none;
       border-radius: 50%;
-      background: linear-gradient(135deg, #818cf8, var(--violet-600));
-      color: #fff; font-weight: 700; font-size: 14px;
+      background: linear-gradient(135deg, var(--cyan-400), var(--teal-400));
+      color: var(--navy-900); font-weight: 700; font-size: 14px;
       display: flex; align-items: center; justify-content: center;
     }
     .user-meta { flex: 1; min-width: 0; }
@@ -238,13 +244,13 @@
       display: inline-block; margin-top: 2px;
       font-size: 10px; font-weight: 700;
       text-transform: uppercase; letter-spacing: .05em;
-      color: #c7d2fe;
+      color: #7dd3fc;
     }
     .logout-btn {
       flex: none;
       background: transparent;
-      color: #c7d2fe;
-      border: 1px solid rgba(165,180,252,.4);
+      color: var(--slate-300);
+      border: 1px solid rgba(148,163,184,.45);
       padding: 6px 11px;
       border-radius: 8px;
       font-size: 12px; font-weight: 600;
@@ -375,11 +381,11 @@
     .empty-state .empty-mark {
       width: 52px; height: 52px; margin: 0 auto 14px;
       border-radius: 16px;
-      background: var(--indigo-50);
-      border: 1px solid var(--indigo-100);
+      background: var(--navy-900);
+      border: 1px solid rgba(103,232,249,.45);
       display: flex; align-items: center; justify-content: center;
     }
-    .empty-state .empty-mark svg { width: 28px; height: 28px; }
+    .empty-state .empty-mark svg { width: 38px; height: 38px; }
     .empty-state .empty-title { font-size: 15px; font-weight: 700; color: var(--slate-900); margin-bottom: 4px; }
     .empty-state .example {
       display: block;
@@ -707,11 +713,20 @@
     <div class="login-card">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round">
-            <circle cx="12" cy="5" r="2.4" fill="#fff" stroke="none"/>
-            <circle cx="5" cy="18" r="2.4" fill="#fff" stroke="none"/>
-            <circle cx="19" cy="18" r="2.4" fill="#fff" stroke="none"/>
-            <path d="M12 7.4 6.2 15.9M12 7.4l5.8 8.5M7.4 18h9.2"/>
+          <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <circle cx="32" cy="32" r="20" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" stroke-dasharray="94 32" transform="rotate(-38 32 32)"/>
+            <path d="M32 32V14M32 32h18M32 32v18M32 32H14" stroke="#67e8f9" stroke-width="3.5" stroke-linecap="round" opacity=".8"/>
+            <circle cx="32" cy="11" r="6" fill="#2dd4bf"/>
+            <circle cx="53" cy="32" r="6" fill="#22d3ee"/>
+            <circle cx="32" cy="53" r="6" fill="#2dd4bf"/>
+            <circle cx="11" cy="32" r="6" fill="#22d3ee"/>
+            <circle cx="32" cy="11" r="2" fill="#0f172a"/>
+            <circle cx="53" cy="32" r="2" fill="#0f172a"/>
+            <circle cx="32" cy="53" r="2" fill="#0f172a"/>
+            <circle cx="11" cy="32" r="2" fill="#0f172a"/>
+            <circle cx="32" cy="32" r="11" fill="#f59e0b"/>
+            <circle cx="32" cy="32" r="4.5" fill="#ffffff"/>
+            <circle cx="32" cy="32" r="1.9" fill="#0f172a"/>
           </svg>
         </div>
         <div>
@@ -765,11 +780,20 @@
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round">
-            <circle cx="12" cy="5" r="2.4" fill="#fff" stroke="none"/>
-            <circle cx="5" cy="18" r="2.4" fill="#fff" stroke="none"/>
-            <circle cx="19" cy="18" r="2.4" fill="#fff" stroke="none"/>
-            <path d="M12 7.4 6.2 15.9M12 7.4l5.8 8.5M7.4 18h9.2"/>
+          <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <circle cx="32" cy="32" r="20" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" stroke-dasharray="94 32" transform="rotate(-38 32 32)"/>
+            <path d="M32 32V14M32 32h18M32 32v18M32 32H14" stroke="#67e8f9" stroke-width="3.5" stroke-linecap="round" opacity=".8"/>
+            <circle cx="32" cy="11" r="6" fill="#2dd4bf"/>
+            <circle cx="53" cy="32" r="6" fill="#22d3ee"/>
+            <circle cx="32" cy="53" r="6" fill="#2dd4bf"/>
+            <circle cx="11" cy="32" r="6" fill="#22d3ee"/>
+            <circle cx="32" cy="11" r="2" fill="#0f172a"/>
+            <circle cx="53" cy="32" r="2" fill="#0f172a"/>
+            <circle cx="32" cy="53" r="2" fill="#0f172a"/>
+            <circle cx="11" cy="32" r="2" fill="#0f172a"/>
+            <circle cx="32" cy="32" r="11" fill="#f59e0b"/>
+            <circle cx="32" cy="32" r="4.5" fill="#ffffff"/>
+            <circle cx="32" cy="32" r="1.9" fill="#0f172a"/>
           </svg>
         </div>
         <div>
@@ -825,12 +849,21 @@
           <div id="messages" class="messages">
             <div class="empty-state" id="emptyState">
               <div class="empty-mark" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="1.8" stroke-linecap="round">
-                  <circle cx="12" cy="5" r="2.4" fill="#4f46e5" stroke="none"/>
-                  <circle cx="5" cy="18" r="2.4" fill="#4f46e5" stroke="none"/>
-                  <circle cx="19" cy="18" r="2.4" fill="#4f46e5" stroke="none"/>
-                  <path d="M12 7.4 6.2 15.9M12 7.4l5.8 8.5M7.4 18h9.2"/>
-                </svg>
+                <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+                  <circle cx="32" cy="32" r="20" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" stroke-dasharray="94 32" transform="rotate(-38 32 32)"/>
+                  <path d="M32 32V14M32 32h18M32 32v18M32 32H14" stroke="#67e8f9" stroke-width="3.5" stroke-linecap="round" opacity=".8"/>
+                  <circle cx="32" cy="11" r="6" fill="#2dd4bf"/>
+                  <circle cx="53" cy="32" r="6" fill="#22d3ee"/>
+                  <circle cx="32" cy="53" r="6" fill="#2dd4bf"/>
+                  <circle cx="11" cy="32" r="6" fill="#22d3ee"/>
+                  <circle cx="32" cy="11" r="2" fill="#0f172a"/>
+                  <circle cx="53" cy="32" r="2" fill="#0f172a"/>
+                  <circle cx="32" cy="53" r="2" fill="#0f172a"/>
+                  <circle cx="11" cy="32" r="2" fill="#0f172a"/>
+                  <circle cx="32" cy="32" r="11" fill="#f59e0b"/>
+                  <circle cx="32" cy="32" r="4.5" fill="#ffffff"/>
+                  <circle cx="32" cy="32" r="1.9" fill="#0f172a"/>
+          </svg>
               </div>
               <div class="empty-title">How can the agents help?</div>
               Ask a question below — the orchestrator routes it to the
