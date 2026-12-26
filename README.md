@@ -27,7 +27,7 @@ every answer carries an auditable **trace** of how it was produced.
 | **Identify opportunity** | Automation agent + `POST /opportunities` score a process (volume, minutes, error rate, systems) into hours saved, a 0–100 priority score, and a recommendation band |
 | **Design** | LangGraph `StateGraph` orchestrator + specialist agent nodes with structured tool schemas; human-in-the-loop controls designed in, not bolted on |
 | **Integrate** | Connectors for Workday (HR data), ServiceNow (tickets/approvals), SharePoint (documents/access), with `GET /integrations` health checks |
-| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 178-test pytest suite |
+| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 187-test pytest suite |
 | **Deploy** | FastAPI service + chat UI, deployed on Vercel; Docker image included |
 | **Monitor** | Admin-only monitoring: adoption analytics, per-agent performance, and an unanswered-request queue so admins can follow up with people who got no answer |
 | **Responsible AI** | PII masking before the LLM, RBAC by role, cross-employee data guard, least-privilege connectors, human approval for writes, full answer trace |
@@ -179,6 +179,29 @@ Setup (free Developer plan, 5,000 traces/month):
    (backed by admin-only `GET /admin/tracing`, which reports
    enabled/project/endpoint-host but never the key).
 
+Troubleshooting — “enabled but Waiting for traces…”:
+
+- **Region endpoint:** if your LangSmith workspace is not on the
+  default US endpoint (e.g. the AWS-region UI at
+  `aws.smith.langchain.com`), also set
+  `LANGSMITH_ENDPOINT=https://aws.api.smith.langchain.com` (EU:
+  `https://eu.api.smith.langchain.com`). The app mirrors it to the
+  legacy `LANGCHAIN_ENDPOINT`; the Admin panel shows the endpoint
+  host in use.
+- **Serverless flush:** the SDK uploads from a background queue, and
+  Vercel can freeze the function once the response returns, stranding
+  queued traces. `run_graph` therefore flushes synchronously after
+  every request (bounded to 5s, never fails the request); the Admin
+  panel / `GET /admin/tracing` reports `last_flush_status`
+  (`ok` / `error` / `timeout`) so delivery is verifiable live.
+- **Don't set `LANGSMITH_AGENT_ID` / `LANGSMITH_AGENT_ENVIRONMENT`**
+  alongside `LANGSMITH_PROJECT`: in langsmith 0.18.x an agent address
+  plus a project destination is an error, and the SDK logs it and
+  leaves calls untraced. This app traces to a named project and
+  ignores the agent vars in-process (`agent_vars_ignored` in the
+  tracing status), but removing them from the deployment env is
+  cleaner.
+
 Privacy: PII is masked in the first graph node, tool-span inputs are
 redacted (user records collapse to role, text is masked), and trace
 metadata carries role only — no employee ID or name. The raw `query`
@@ -222,7 +245,7 @@ against mock connectors and a mock LLM by default.
 ## Run tests and evaluation
 
 ```bash
-pytest -q        # 178 tests
+pytest -q        # 187 tests
 ```
 
 Or, once logged in as an admin, open `GET /eval` for the golden-case harness result.

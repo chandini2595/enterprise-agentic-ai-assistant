@@ -49,6 +49,8 @@ a walkthrough; the choice is documented in the README.
 """
 
 import os
+import threading
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from pii_filter_3 import mask_pii
@@ -58,6 +60,15 @@ DEFAULT_ENDPOINT = "https://api.smith.langchain.com"
 LANGSMITH_UI_URL = "https://smith.langchain.com/"
 
 _TRUTHY = {"true", "1", "yes"}
+
+# In-memory diagnostic for the most recent flush attempt, surfaced to
+# admins via GET /admin/tracing so trace delivery can be verified live
+# (per serverless instance, like the analytics store). Never holds the
+# API key: errors are scrubbed before recording.
+_LAST_FLUSH: dict = {"status": None, "at": None, "error": None}
+# Set when configure_tracing() had to drop LANGSMITH_AGENT_* vars that
+# conflicted with the project destination (see configure_tracing).
+_AGENT_VARS_IGNORED = False
 
 
 def _flag(*names: str) -> bool:
@@ -102,6 +113,12 @@ def tracing_status() -> dict:
         "key_configured": bool(_api_key()),
         "hide_inputs": _flag("LANGSMITH_HIDE_INPUTS"),
         "url": LANGSMITH_UI_URL,
+        # Flush diagnostic (see flush_traces): lets an admin confirm
+        # traces are actually leaving the process, not just enabled.
+        "last_flush_status": _LAST_FLUSH["status"],
+        "last_flush_at": _LAST_FLUSH["at"],
+        "last_flush_error": _LAST_FLUSH["error"],
+        "agent_vars_ignored": _AGENT_VARS_IGNORED,
     }
 
 
@@ -115,7 +132,29 @@ def configure_tracing() -> dict:
       the legacy names, still trace. Existing values are never
       overwritten, and the key is only copied between env vars in the
       same process - never logged or returned.
+    - Drops ``LANGSMITH_AGENT_ID`` / ``LANGSMITH_AGENT_ENVIRONMENT``
+      from the process env. In langsmith 0.18.x those name an *agent
+      address* destination that conflicts with a project destination:
+      with both set (and this module always defaults a project), the
+      SDK raises EnvAddressError at every tracing entry point, logs
+      it, and leaves the call untraced - "enabled" in the admin panel
+      but no traces ever arrive. This app traces to a named project,
+      so the project wins; remove the agent vars from the deployment
+      env to silence this. ``agent_vars_ignored`` in the status says
+      whether this happened.
     """
+    global _AGENT_VARS_IGNORED
+    if os.getenv("LANGSMITH_AGENT_ID") or os.getenv(
+        "LANGSMITH_AGENT_ENVIRONMENT"
+    ):
+        _AGENT_VARS_IGNORED = True
+        os.environ.pop("LANGSMITH_AGENT_ID", None)
+        os.environ.pop("LANGSMITH_AGENT_ENVIRONMENT", None)
+        print(
+            "[tracing] LANGSMITH_AGENT_ID/LANGSMITH_AGENT_ENVIRONMENT "
+            "ignored: they conflict with the LANGSMITH_PROJECT "
+            "destination in this SDK version and would disable tracing."
+        )
     os.environ.setdefault("LANGSMITH_PROJECT", tracing_project())
     mirrors = [
         ("LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2"),
@@ -128,7 +167,90 @@ def configure_tracing() -> dict:
             os.environ[legacy] = os.environ[current]
         elif os.getenv(legacy) and not os.getenv(current):
             os.environ[current] = os.environ[legacy]
+    # langsmith.utils.get_env_var() and get_tracer_project() are
+    # lru_cached; if anything read the env before this normalization
+    # ran (e.g. the dropped agent vars, or the project before
+    # mirroring), the stale values would stick for the life of the
+    # process. Clear both best-effort.
+    try:
+        from langsmith.utils import get_env_var, get_tracer_project
+
+        get_env_var.cache_clear()
+        get_tracer_project.cache_clear()
+    except Exception:
+        pass
     return tracing_status()
+
+
+def _get_flush_client():
+    """The shared LangSmith client whose queue flush_traces drains.
+
+    langchain-core's tracer and @traceable tool spans both post
+    through langsmith's cached client, so flushing it covers graph
+    node runs and tool spans alike. Separate function so tests can
+    substitute a fake without network access.
+    """
+    try:
+        from langchain_core.tracers.langchain import get_client
+
+        return get_client()
+    except Exception:
+        from langsmith.run_trees import get_cached_client
+
+        return get_cached_client()
+
+
+def _record_flush(status: str, error: str | None = None) -> dict:
+    if error:
+        key = _api_key()
+        if key:
+            error = error.replace(key, "[redacted]")
+        error = error[:300]
+    _LAST_FLUSH.update(
+        status=status,
+        at=datetime.now(timezone.utc).isoformat(),
+        error=error,
+    )
+    return dict(_LAST_FLUSH)
+
+
+def flush_traces(timeout: float = 5.0) -> dict:
+    """Synchronously flush buffered traces; never raises.
+
+    The SDK uploads runs from a background thread/queue. On Vercel
+    the function can be frozen as soon as the HTTP response returns,
+    so queued traces may never leave the process - the project sits
+    at "Waiting for traces..." even though requests succeed. Calling
+    this after each graph invoke (run_graph) drains the queue while
+    the function is still alive.
+
+    Bounded by ``timeout`` overall: client.flush(timeout=...) bounds
+    the queue wait, but its compressed-trace drain is synchronous and
+    unbounded, so the flush runs on a daemon thread we only join for
+    ``timeout`` seconds. A slow LangSmith endpoint can delay a
+    response by at most that long and can never fail the request.
+    No-op (and no client creation) when tracing is disabled.
+    """
+    if not langsmith_enabled():
+        return _record_flush("disabled")
+    errors: list[str] = []
+
+    def _flush() -> None:
+        try:
+            _get_flush_client().flush(timeout=timeout)
+        except Exception as exc:  # tracing must never break requests
+            errors.append(f"{type(exc).__name__}: {exc}")
+
+    worker = threading.Thread(target=_flush, daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        print(f"[tracing] LangSmith flush timed out after {timeout}s")
+        return _record_flush("timeout", f"flush exceeded {timeout}s")
+    if errors:
+        print(f"[tracing] LangSmith flush failed: {errors[0]}")
+        return _record_flush("error", errors[0])
+    return _record_flush("ok")
 
 
 def redact_tool_inputs(inputs: dict) -> dict:

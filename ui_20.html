@@ -815,7 +815,16 @@
     const line = document.createElement("span");
     if (t && t.enabled) {
       line.textContent =
-        `Agent tracing: LangSmith enabled — project ${t.project}. `;
+        `Agent tracing: LangSmith enabled — project ${t.project}` +
+        (t.endpoint_host ? ` via ${t.endpoint_host}` : "") +
+        (t.last_flush_status
+          ? ` · last flush: ${t.last_flush_status}` +
+            (t.last_flush_at
+              ? ` at ${new Date(t.last_flush_at).toLocaleTimeString()}`
+              : "") +
+            (t.last_flush_error ? ` (${t.last_flush_error})` : "")
+          : " · no flush yet") +
+        ". ";
       el.appendChild(line);
       const a = document.createElement("a");
       a.href = t.url || "https://smith.langchain.com/";

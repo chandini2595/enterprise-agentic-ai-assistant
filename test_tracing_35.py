@@ -24,6 +24,7 @@ FAKE_KEY = "lsv2_fake_test_key_do_not_use"
 ENV_VARS = [
     "LANGSMITH_TRACING", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT",
     "LANGSMITH_ENDPOINT", "LANGSMITH_HIDE_INPUTS",
+    "LANGSMITH_AGENT_ID", "LANGSMITH_AGENT_ENVIRONMENT",
     "LANGCHAIN_TRACING_V2", "LANGCHAIN_API_KEY", "LANGCHAIN_PROJECT",
     "LANGCHAIN_ENDPOINT",
 ]
@@ -152,3 +153,152 @@ def test_redact_tool_inputs():
 def test_langgraph_reexports_langsmith_enabled():
     from langgraph_agent_31 import langsmith_enabled as graph_enabled
     assert graph_enabled is tracing_35.langsmith_enabled
+
+
+# ---------- flush + destination-conflict regression tests ----------
+# Live bug: admin panel said "LangSmith enabled" but the project sat
+# at "Waiting for traces...". Two causes: (1) SDK uploads from a
+# background queue that Vercel can freeze after the response, so
+# run_graph must flush synchronously; (2) LANGSMITH_AGENT_ID +
+# LANGSMITH_AGENT_ENVIRONMENT beside a project destination makes
+# langsmith 0.18.x raise EnvAddressError and leave calls untraced.
+
+
+@pytest.fixture(autouse=True)
+def reset_flush_diagnostic():
+    tracing_35._LAST_FLUSH.update(status=None, at=None, error=None)
+    tracing_35._AGENT_VARS_IGNORED = False
+    yield
+
+
+def _enable(monkeypatch):
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    monkeypatch.setenv("LANGSMITH_API_KEY", FAKE_KEY)
+
+
+def test_flush_not_called_when_disabled(monkeypatch):
+    called = []
+    monkeypatch.setattr(
+        tracing_35, "_get_flush_client",
+        lambda: called.append(1),
+    )
+    result = tracing_35.flush_traces()
+    assert called == []
+    assert result["status"] == "disabled"
+    assert tracing_status()["last_flush_status"] == "disabled"
+
+
+def test_flush_called_when_enabled(monkeypatch):
+    _enable(monkeypatch)
+    flushed = []
+
+    class FakeClient:
+        def flush(self, timeout=None):
+            flushed.append(timeout)
+
+    monkeypatch.setattr(tracing_35, "_get_flush_client", FakeClient)
+    result = tracing_35.flush_traces(timeout=3.0)
+    assert flushed == [3.0]
+    assert result["status"] == "ok"
+    assert result["at"]
+    status = tracing_status()
+    assert status["last_flush_status"] == "ok"
+    assert status["last_flush_at"] == result["at"]
+    assert status["last_flush_error"] is None
+
+
+def test_flush_error_recorded_and_key_scrubbed(monkeypatch):
+    _enable(monkeypatch)
+
+    class BoomClient:
+        def flush(self, timeout=None):
+            raise RuntimeError(f"401 for key {FAKE_KEY}")
+
+    monkeypatch.setattr(tracing_35, "_get_flush_client", BoomClient)
+    result = tracing_35.flush_traces()  # must not raise
+    assert result["status"] == "error"
+    assert FAKE_KEY not in result["error"]
+    assert "[redacted]" in result["error"]
+    assert FAKE_KEY not in repr(tracing_status())
+
+
+def test_flush_timeout_bounded(monkeypatch):
+    import time as _time
+
+    _enable(monkeypatch)
+
+    class SlowClient:
+        def flush(self, timeout=None):
+            _time.sleep(2)
+
+    monkeypatch.setattr(tracing_35, "_get_flush_client", SlowClient)
+    started = _time.perf_counter()
+    result = tracing_35.flush_traces(timeout=0.1)
+    assert _time.perf_counter() - started < 1.0
+    assert result["status"] == "timeout"
+
+
+def test_run_graph_flushes_after_invoke(monkeypatch):
+    import langgraph_agent_31
+
+    flushed = []
+    monkeypatch.setattr(
+        langgraph_agent_31, "flush_traces", lambda: flushed.append(1)
+    )
+    result = langgraph_agent_31.run_graph(
+        "How many leave days do I have left?",
+        {"name": "Priya Sharma", "role": "employee",
+         "employee_id": "E1001"},
+    )
+    assert result["department"] == "HR"
+    assert flushed == [1]
+
+
+def test_agent_vars_dropped_so_project_destination_works(monkeypatch):
+    _enable(monkeypatch)
+    monkeypatch.setenv("LANGSMITH_PROJECT", "enterprise-agentic-ai-assistant")
+    monkeypatch.setenv("LANGSMITH_AGENT_ID", "enterprise-agentic-ai-assistant")
+    monkeypatch.setenv("LANGSMITH_AGENT_ENVIRONMENT", "production")
+    status = configure_tracing()
+    assert os.getenv("LANGSMITH_AGENT_ID") is None
+    assert os.getenv("LANGSMITH_AGENT_ENVIRONMENT") is None
+    assert os.getenv("LANGSMITH_PROJECT") == "enterprise-agentic-ai-assistant"
+    assert status["agent_vars_ignored"] is True
+    assert status["enabled"] is True
+
+
+def test_endpoint_mirrored_both_ways(monkeypatch):
+    monkeypatch.setenv(
+        "LANGSMITH_ENDPOINT", "https://aws.api.smith.langchain.com"
+    )
+    configure_tracing()
+    assert os.getenv("LANGCHAIN_ENDPOINT") == \
+        "https://aws.api.smith.langchain.com"
+    assert tracing_status()["endpoint_host"] == \
+        "aws.api.smith.langchain.com"
+
+
+def test_endpoint_mirrored_from_legacy(monkeypatch):
+    monkeypatch.setenv(
+        "LANGCHAIN_ENDPOINT", "https://aws.api.smith.langchain.com"
+    )
+    configure_tracing()
+    assert os.getenv("LANGSMITH_ENDPOINT") == \
+        "https://aws.api.smith.langchain.com"
+
+
+def test_admin_tracing_includes_flush_diagnostic(monkeypatch):
+    _enable(monkeypatch)
+    monkeypatch.setattr(
+        tracing_35, "_get_flush_client",
+        lambda: type("C", (), {"flush": lambda self, timeout=None: None})(),
+    )
+    tracing_35.flush_traces()
+    r = client.get("/admin/tracing", headers=auth_headers("meera"))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["last_flush_status"] == "ok"
+    assert body["last_flush_at"]
+    assert body["last_flush_error"] is None
+    assert "agent_vars_ignored" in body
+    assert FAKE_KEY not in r.text

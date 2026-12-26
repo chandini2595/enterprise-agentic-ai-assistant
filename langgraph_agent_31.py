@@ -60,7 +60,7 @@ from personal_data_guard_24 import is_cross_employee_query
 from pii_filter_3 import mask_pii
 from rbac_4 import AccessDenied, enforce_access
 from router_agent_8 import classify_with_confidence
-from tracing_35 import configure_tracing, langsmith_enabled  # noqa: F401  (re-exported)
+from tracing_35 import configure_tracing, flush_traces, langsmith_enabled  # noqa: F401  (langsmith_enabled re-exported)
 
 
 class AgentState(TypedDict, total=False):
@@ -380,7 +380,14 @@ def run_graph(query: str, user: dict) -> dict:
         "tags": ["langgraph", "enterprise-assistant", f"role:{role}"],
         "metadata": {"role": role, "app_version": "1.0.0"},
     }
-    final = _GRAPH.invoke(initial, config=config)
+    try:
+        final = _GRAPH.invoke(initial, config=config)
+    finally:
+        # LangSmith uploads from a background queue; on serverless
+        # (Vercel) the function may freeze right after the response,
+        # stranding queued traces. Flush synchronously (bounded,
+        # no-op when tracing is disabled, never raises).
+        flush_traces()
     return {
         "query": query,
         "user": user.get("name"),
