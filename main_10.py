@@ -38,6 +38,7 @@ from approvals_23 import list_approvals, decide
 from tools_27 import list_tools, execute_tool, ToolError
 from tracing_35 import configure_tracing
 from workday_connector_6 import list_leave_requests_for
+from tasks_38 import list_tasks
 
 app = FastAPI(
     title="Enterprise Agentic AI Assistant",
@@ -323,6 +324,22 @@ def decide_leave(
         },
     )
     return result
+
+
+# ---------------------------------------------------------------------------
+# Manager/admin task inbox + notifications
+# Aggregates existing pending work without duplicating state. Actions
+# still go through the original leave/access/follow-up endpoints.
+# ---------------------------------------------------------------------------
+@app.get("/tasks")
+def tasks(user: dict = Depends(current_user)):
+    """Role-scoped pending tasks for the Tasks tab badge/toast.
+
+    Manager: assigned leave approvals. HR admin: all leave approvals.
+    IT admin: access approvals. Admins: unanswered follow-ups.
+    Employee: 200 with an empty list (and no Tasks tab in the UI).
+    """
+    return list_tasks(user)
 
 
 # ---------------------------------------------------------------------------

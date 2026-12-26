@@ -9,9 +9,10 @@
     1. Page loads -> check localStorage for a session token.
     2. No token -> show login screen.
     3. Valid token -> show chat; user's name + role come from /me.
-    4. Workspace tabs use URL hashes (#assistant, #automation, #admin,
-       #tracing); Admin and Tracing are rendered only for admin roles
-       and remain API-gated.
+    4. Workspace tabs use URL hashes (#assistant, #automation, #tasks,
+       #admin, #tracing); Tasks is manager/admin-only, Admin and
+       Tracing are admin-only, and all remain API-gated. The Tasks
+       badge polls /tasks every 30s and toasts when new work arrives.
     5. 401 on a user-initiated API call -> drop token, show login.
        Background admin refreshes never bounce to login; they show a
        "couldn't load, retry" note instead (a transient failure right
@@ -65,7 +66,7 @@
       outline: 2px solid var(--indigo-600);
       outline-offset: 2px;
     }
-    .admin-only { display: none; }
+    .admin-only, .tasks-only { display: none; }
     .tab-panel[hidden] { display: none !important; }
     .hint { font-size: 11.5px; color: var(--slate-500); margin-top: 6px; line-height: 1.5; }
 
@@ -226,6 +227,18 @@
       letter-spacing: .04em; text-transform: uppercase;
       white-space: nowrap;
     }
+    .nav-count-badge {
+      margin-left: auto;
+      min-width: 21px; height: 21px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #f59e0b, #ef4444);
+      color: #fff;
+      box-shadow: 0 6px 14px -8px rgba(239,68,68,.9);
+      font-size: 11px; font-weight: 850; line-height: 21px;
+      text-align: center; white-space: nowrap;
+    }
+    .nav-count-badge[hidden] { display: none !important; }
     .sidebar-spacer { flex: 1; }
     .guardrail-note {
       margin: 0 2px 14px;
@@ -788,6 +801,145 @@
     #adminError { color: var(--red-700); font-weight: 600; }
 
     /* ----------------------------------------------------------------
+       Tasks tab (manager/admin notification inbox)
+    ---------------------------------------------------------------- */
+    .tasks-layout { max-width: 980px; margin: 0 auto; display: grid; gap: 20px; }
+    .tasks-hero {
+      overflow: hidden; color: #fff;
+      border-color: rgba(103,232,249,.35);
+      background:
+        radial-gradient(520px 280px at 100% 0%, rgba(245,158,11,.20), transparent 62%),
+        radial-gradient(620px 340px at 0% 0%, rgba(34,211,238,.20), transparent 64%),
+        linear-gradient(135deg, var(--navy-900), var(--navy-950) 72%);
+    }
+    .tasks-hero .card-body { padding: 24px; }
+    .tasks-hero-top {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 18px;
+    }
+    .tasks-eyebrow {
+      color: var(--cyan-300); font-size: 11px; font-weight: 800;
+      letter-spacing: .09em; text-transform: uppercase;
+    }
+    .tasks-hero h2 { margin-top: 8px; font-size: 26px; line-height: 1.15; letter-spacing: -.02em; }
+    .tasks-hero-copy { max-width: 680px; margin-top: 9px; color: var(--slate-300); font-size: 14px; line-height: 1.65; }
+    .tasks-total-pill {
+      flex: none; padding: 8px 13px; border-radius: 999px;
+      border: 1px solid rgba(148,163,184,.45); background: rgba(255,255,255,.08);
+      color: #fff; font-size: 12.5px; font-weight: 800; white-space: nowrap;
+    }
+    .tasks-toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      margin-top: 20px;
+    }
+    .task-filter {
+      padding: 8px 13px; border-radius: 999px; cursor: pointer;
+      border: 1px solid rgba(148,163,184,.5);
+      background: rgba(255,255,255,.07); color: #fff;
+      font-size: 12.5px; font-weight: 750;
+    }
+    .task-filter:hover { background: rgba(255,255,255,.13); }
+    .task-filter.active {
+      border-color: transparent; color: #fff;
+      background: linear-gradient(135deg, var(--indigo-600), var(--violet-600));
+    }
+    .tasks-refresh-btn {
+      margin-left: auto; padding: 9px 15px; border-radius: 10px; cursor: pointer;
+      border: 1px solid rgba(148,163,184,.5);
+      background: rgba(255,255,255,.07); color: #fff;
+      font-size: 12.5px; font-weight: 750;
+    }
+    .tasks-refresh-btn:hover { background: rgba(255,255,255,.13); }
+    .tasks-result, .tasks-error {
+      display: none; margin-top: 16px; padding: 12px 14px;
+      border-radius: 12px; font-size: 12.5px; line-height: 1.6;
+    }
+    .tasks-result:not(:empty) {
+      display: block; border: 1px solid rgba(52,211,153,.45);
+      background: rgba(16,185,129,.13); color: #a7f3d0;
+    }
+    .tasks-error {
+      border: 1px solid rgba(248,113,113,.45);
+      background: rgba(248,113,113,.12); color: #fecaca;
+    }
+    .task-list { display: grid; gap: 12px; }
+    .task-card {
+      border: 1px solid var(--slate-200); border-left: 4px solid var(--slate-400);
+      border-radius: 14px; background: #fff; padding: 16px;
+      box-shadow: 0 1px 2px rgba(15,23,42,.04);
+      font-size: 13px; color: var(--slate-700); line-height: 1.55;
+    }
+    .task-card.task-leave_approval { border-left-color: #f59e0b; background: #fffdf5; }
+    .task-card.task-access_approval { border-left-color: var(--indigo-600); background: #fbfcff; }
+    .task-card.task-follow_up { border-left-color: #ef4444; background: #fffafa; }
+    .task-card-head {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    }
+    .task-title { color: var(--slate-900); font-size: 14.5px; font-weight: 800; }
+    .task-pills { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+    .task-pill {
+      padding: 3px 9px; border-radius: 999px;
+      font-size: 10px; font-weight: 850; text-transform: uppercase; letter-spacing: .04em;
+      background: var(--slate-100); color: var(--slate-700); white-space: nowrap;
+    }
+    .task-pill.leave_approval { background: var(--amber-100); color: var(--amber-700); }
+    .task-pill.access_approval { background: var(--indigo-100); color: var(--indigo-700); }
+    .task-pill.follow_up { background: var(--red-100); color: var(--red-700); }
+    .task-pill.priority-high { background: var(--red-100); color: var(--red-700); }
+    .task-pill.priority-normal { background: var(--green-100); color: var(--green-700); }
+    .task-subtitle { margin-top: 5px; color: var(--slate-900); font-weight: 650; }
+    .task-detail { margin-top: 4px; color: var(--slate-500); overflow-wrap: anywhere; }
+    .task-meta { margin-top: 8px; color: var(--slate-500); font-size: 11.5px; }
+    .task-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 13px; }
+    .task-actions button {
+      flex: 1 1 140px; padding: 9px 12px; border-radius: 9px;
+      font-size: 12.5px; font-weight: 750; cursor: pointer;
+      transition: filter .15s, background .15s;
+    }
+    .task-action-approve, .task-action-resolve {
+      border: none; color: #fff;
+      background: linear-gradient(135deg, var(--indigo-600), var(--violet-600));
+      box-shadow: 0 8px 16px -10px rgba(79,70,229,.8);
+    }
+    .task-action-approve:hover, .task-action-resolve:hover { filter: brightness(1.08); }
+    .task-action-reject {
+      background: #fff; color: var(--red-700); border: 1px solid #fecaca;
+    }
+    .task-action-reject:hover { background: var(--red-50); }
+    .task-actions button:disabled { opacity: .55; cursor: not-allowed; }
+    .tasks-empty {
+      display: flex; align-items: center; gap: 10px;
+      padding: 18px; border: 1px solid #a7f3d0; border-radius: 14px;
+      background: #ecfdf5; color: var(--green-700);
+      font-size: 14px; font-weight: 750;
+    }
+    .tasks-empty::before {
+      content: "✓"; flex: none; width: 24px; height: 24px; border-radius: 50%;
+      background: #10b981; color: #fff; display: flex;
+      align-items: center; justify-content: center; font-weight: 900;
+    }
+    .task-toast {
+      position: fixed; right: 22px; bottom: 22px; z-index: 1000;
+      width: min(380px, calc(100vw - 32px));
+      padding: 15px 16px; border-radius: 15px; cursor: pointer;
+      border: 1px solid rgba(103,232,249,.45);
+      background: linear-gradient(135deg, var(--navy-900), var(--navy-950));
+      color: #fff; box-shadow: var(--shadow-lg);
+      transform: translateY(16px); opacity: 0; pointer-events: none;
+      transition: transform .2s ease, opacity .2s ease;
+    }
+    .task-toast.show { transform: translateY(0); opacity: 1; pointer-events: auto; }
+    .task-toast-kicker {
+      color: var(--cyan-300); font-size: 10.5px; font-weight: 850;
+      letter-spacing: .08em; text-transform: uppercase;
+    }
+    .task-toast-title { margin-top: 5px; font-size: 14px; font-weight: 800; line-height: 1.4; }
+    .task-toast-detail { margin-top: 4px; color: var(--slate-300); font-size: 12.5px; line-height: 1.5; }
+    .task-toast-close {
+      position: absolute; top: 8px; right: 10px; border: none; background: transparent;
+      color: var(--slate-300); font-size: 18px; line-height: 1; cursor: pointer;
+    }
+
+    /* ----------------------------------------------------------------
        Tracing tab (admin-only LangSmith feature view)
     ---------------------------------------------------------------- */
     .tracing-layout {
@@ -986,10 +1138,18 @@
         flex: 1;
         min-width: 0;
         justify-content: center;
-        gap: 5px;
-        padding: 8px 3px;
-        font-size: 11.5px;
+        gap: 4px;
+        padding: 8px 2px;
+        font-size: 10.5px;
       }
+      .nav-count-badge {
+        margin-left: 0; min-width: 18px; height: 18px;
+        padding: 0 5px; font-size: 10px; line-height: 18px;
+      }
+      .tasks-hero .card-body { padding: 20px; }
+      .tasks-hero-top { flex-direction: column; }
+      .tasks-refresh-btn { margin-left: 0; }
+      .task-toast { right: 16px; bottom: 16px; }
       .nav a svg { width: 14px; height: 14px; }
       .nav a.active { box-shadow: inset 0 -2px 0 var(--cyan-400); }
       .nav-badge { display: none; }
@@ -1115,6 +1275,12 @@
            aria-selected="false" aria-controls="tabAutomation" data-tab="automation">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
           Automation
+        </a>
+        <a href="#tasks" class="tasks-only" id="navTasks" role="tab"
+           aria-selected="false" aria-controls="tabTasks" data-tab="tasks">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.2 1.2L7 4.9"/><path d="m3.5 12 1.2 1.2L7 10.9"/><path d="m3.5 18 1.2 1.2L7 16.9"/></svg>
+          Tasks
+          <span class="nav-count-badge" id="tasksBadge" hidden>0</span>
         </a>
         <a href="#admin" class="admin-only" id="navAdmin" role="tab"
            aria-selected="false" aria-controls="tabAdmin" data-tab="admin">
@@ -1288,6 +1454,45 @@
         </div>
       </div>
 
+      <div class="tab-panel" id="tabTasks" role="tabpanel"
+           aria-labelledby="navTasks" data-tab-panel="tasks" hidden>
+        <div class="tasks-layout">
+          <section class="card tasks-hero" aria-label="Task notifications">
+            <div class="card-body">
+              <div class="tasks-hero-top">
+                <div>
+                  <div class="tasks-eyebrow">Manager / admin inbox</div>
+                  <h2>Tasks needing your decision</h2>
+                  <p class="tasks-hero-copy">
+                    Leave approvals, IT access approvals, and follow-ups
+                    appear here automatically. The sidebar badge and toast
+                    notify you when new work arrives.
+                  </p>
+                </div>
+                <div class="tasks-total-pill" id="tasksTotalPill">0 pending</div>
+              </div>
+              <div class="tasks-toolbar" aria-label="Filter tasks">
+                <button type="button" class="task-filter active" data-task-filter="all">All <span id="taskCountAll">(0)</span></button>
+                <button type="button" class="task-filter" data-task-filter="leave_approval">Leave <span id="taskCountLeave">(0)</span></button>
+                <button type="button" class="task-filter" data-task-filter="access_approval">Access <span id="taskCountAccess">(0)</span></button>
+                <button type="button" class="task-filter" data-task-filter="follow_up">Follow-up <span id="taskCountFollowUp">(0)</span></button>
+                <button type="button" class="tasks-refresh-btn" id="tasksRefresh">Refresh tasks</button>
+              </div>
+              <div class="tasks-result" id="tasksResult" aria-live="polite"></div>
+              <div class="tasks-error" id="tasksError" style="display:none;"></div>
+            </div>
+          </section>
+
+          <section aria-label="Pending tasks">
+            <div class="task-list" id="tasksList"></div>
+            <div class="hint" style="margin-top:12px;">
+              Actions use the original authorized endpoints. Queries in
+              follow-up tasks are PII-masked.
+            </div>
+          </section>
+        </div>
+      </div>
+
       <div class="tab-panel" id="tabAdmin" role="tabpanel"
            aria-labelledby="navAdmin" data-tab-panel="admin" hidden>
         <div class="admin-grid">
@@ -1448,6 +1653,13 @@
     </main>
   </div>
 
+  <div class="task-toast" id="taskToast" role="status" aria-live="polite" hidden>
+    <button type="button" class="task-toast-close" id="taskToastClose" aria-label="Dismiss task notification">×</button>
+    <div class="task-toast-kicker">New task</div>
+    <div class="task-toast-title" id="taskToastTitle"></div>
+    <div class="task-toast-detail" id="taskToastDetail"></div>
+  </div>
+
 <script>
   const TOKEN_KEY = "ea_token";
 
@@ -1488,13 +1700,29 @@
 
   // ---------- screen switching ----------
   function showLogin() {
+    stopTaskPolling();
+    updateTaskBadge(0);
+    hideTaskToast();
     document.getElementById("loginScreen").style.display = "flex";
     document.getElementById("appScreen").style.display   = "none";
   }
   const ADMIN_ROLES = ["hr_admin", "legal_admin", "it_admin"];
+  const TASK_ROLES = ["manager", "hr_admin", "legal_admin", "it_admin"];
+  const BASE_DOCUMENT_TITLE = "Enterprise Agentic AI Assistant";
   let currentUser = null;
+  let activeTaskFilter = "all";
+  let currentTasks = [];
+  let currentTaskCounts = { total: 0, leave: 0, access: 0, follow_up: 0 };
+  let lastTaskCount = null;
+  let knownTaskIds = new Set();
+  let taskPollTimer = null;
+  let taskToastTimer = null;
+  let tasksRefreshInFlight = null;
   function isAdmin() {
     return currentUser && ADMIN_ROLES.includes(currentUser.role);
+  }
+  function canViewTasks() {
+    return currentUser && TASK_ROLES.includes(currentUser.role);
   }
   function canApproveLeave() {
     return currentUser &&
@@ -1509,6 +1737,10 @@
     automation: {
       title: "Automation",
       subtitle: "Identify and score manual processes for agentic automation",
+    },
+    tasks: {
+      title: "Tasks",
+      subtitle: "Leave approvals · access approvals · follow-ups needing your decision",
     },
     admin: {
       title: "Admin",
@@ -1529,6 +1761,7 @@
   function activateTab(tab, options = {}) {
     if (!Object.prototype.hasOwnProperty.call(TAB_COPY, tab)) tab = "assistant";
     if ((tab === "admin" || tab === "tracing") && !isAdmin()) tab = "assistant";
+    if (tab === "tasks" && !canViewTasks()) tab = "assistant";
     activeTab = tab;
 
     document.querySelectorAll("[data-tab-panel]").forEach(panel => {
@@ -1549,6 +1782,9 @@
       else history.pushState(null, "", url);
     }
 
+    if (tab === "tasks" && canViewTasks()) {
+      refreshTasks();
+    }
     if (tab === "admin" && isAdmin()) {
       refreshAnalytics();
       refreshAdmin();
@@ -1597,12 +1833,19 @@
     document.querySelectorAll(".approver-only").forEach(el => {
       el.style.display = canApproveLeave() ? "block" : "none";
     });
+    document.querySelectorAll(".tasks-only").forEach(el => {
+      el.style.display = canViewTasks() ? "flex" : "none";
+    });
+    lastTaskCount = null;
+    knownTaskIds = new Set();
+    updateTaskBadge(0);
     activateTab(tabFromHash(), {
       updateHash: true,
       replace: true,
       focusQuery: true,
     });
     refreshLeave();
+    startTaskPolling();
     if (isAdmin() && activeTab !== "admin" && activeTab !== "tracing") {
       refreshAnalytics();
       refreshAdmin();
@@ -1651,6 +1894,9 @@
     try { await apiFetch("/logout", { method: "POST" }); } catch {}
     clearToken();
     currentUser = null;
+    lastTaskCount = null;
+    knownTaskIds = new Set();
+    currentTasks = [];
     history.replaceState(null, "", "#assistant");
     showLogin();
   });
@@ -1722,6 +1968,7 @@
         data.status === "denied" ? "bot denied" : "bot",
         data.answer, badges.join(""), data.trace, data.latency_ms);
       refreshLeave();
+      if (canViewTasks()) refreshTasks();
       if (isAdmin()) { refreshAnalytics(); refreshAdmin(); }
     } catch (err) {
       if (err.message !== "unauthorized") {
@@ -1763,6 +2010,7 @@
       addMessage("bot", message);
       refreshAnalytics();
       refreshAdmin();
+      refreshTasks();
     } catch (err) {
       if (err.message !== "unauthorized") {
         resultEl.textContent = "Eval failed: " + err.message;
@@ -1956,6 +2204,7 @@
         "Employee notification queued (mock email/Teams)."
       );
       await refreshLeave();
+      await refreshTasks();
       if (isAdmin()) { refreshAnalytics(); refreshAdmin(); }
     } catch (err) {
       if (err.message !== "unauthorized") {
@@ -1970,6 +2219,279 @@
 
   document.getElementById("leaveRefresh")
     .addEventListener("click", refreshLeave);
+
+  // ---------- Tasks tab: manager/admin notification inbox ----------
+  function updateTaskBadge(count) {
+    const badge = document.getElementById("tasksBadge");
+    if (badge) {
+      badge.textContent = count > 99 ? "99+" : String(count);
+      badge.hidden = !count;
+      badge.setAttribute(
+        "aria-label",
+        count === 1 ? "1 pending task" : `${count} pending tasks`
+      );
+    }
+    document.title = count > 0
+      ? `(${count}) ${BASE_DOCUMENT_TITLE}`
+      : BASE_DOCUMENT_TITLE;
+  }
+
+  function hideTaskToast() {
+    const toast = document.getElementById("taskToast");
+    if (toast) {
+      toast.classList.remove("show");
+      toast.hidden = true;
+    }
+    if (taskToastTimer) {
+      clearTimeout(taskToastTimer);
+      taskToastTimer = null;
+    }
+  }
+
+  function showTaskToast(task, newCount) {
+    const toast = document.getElementById("taskToast");
+    if (!toast || !task) return;
+    document.getElementById("taskToastTitle").textContent =
+      newCount > 1 ? `${newCount} new tasks` : task.title;
+    document.getElementById("taskToastDetail").textContent =
+      newCount > 1
+        ? `${task.title} · Open Tasks to review.`
+        : `${task.subtitle || task.detail || ""} · Open Tasks to review.`;
+    toast.hidden = false;
+    // Next frame so the CSS transition runs from the hidden state.
+    requestAnimationFrame(() => toast.classList.add("show"));
+    if (taskToastTimer) clearTimeout(taskToastTimer);
+    taskToastTimer = setTimeout(hideTaskToast, 9000);
+  }
+
+  function formatTaskAge(createdAt) {
+    if (!createdAt) return "time unknown";
+    const then = new Date(createdAt).getTime();
+    if (Number.isNaN(then)) return "time unknown";
+    const seconds = Math.max(0, Math.floor((Date.now() - then) / 1000));
+    if (seconds < 60) return "just now";
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `${minutes} min ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours} hr ago`;
+    const days = Math.floor(hours / 24);
+    return days === 1 ? "1 day ago" : `${days} days ago`;
+  }
+
+  function taskTypeLabel(type) {
+    return {
+      leave_approval: "Leave",
+      access_approval: "Access",
+      follow_up: "Follow-up",
+    }[type] || "Task";
+  }
+
+  function renderTasks() {
+    const counts = currentTaskCounts || {};
+    document.getElementById("tasksTotalPill").textContent =
+      counts.total === 1 ? "1 pending" : `${counts.total || 0} pending`;
+    document.getElementById("taskCountAll").textContent = `(${counts.total || 0})`;
+    document.getElementById("taskCountLeave").textContent = `(${counts.leave || 0})`;
+    document.getElementById("taskCountAccess").textContent = `(${counts.access || 0})`;
+    document.getElementById("taskCountFollowUp").textContent = `(${counts.follow_up || 0})`;
+    document.querySelectorAll("[data-task-filter]").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.taskFilter === activeTaskFilter);
+    });
+
+    const listEl = document.getElementById("tasksList");
+    listEl.innerHTML = "";
+    const visible = currentTasks.filter(task =>
+      activeTaskFilter === "all" || task.type === activeTaskFilter
+    );
+    if (!visible.length) {
+      const empty = document.createElement("div");
+      empty.className = "tasks-empty";
+      empty.textContent = activeTaskFilter === "all"
+        ? "All caught up — no pending tasks."
+        : "All caught up in this category.";
+      listEl.appendChild(empty);
+      return;
+    }
+
+    visible.forEach(task => {
+      const card = document.createElement("article");
+      card.className = "task-card task-" + (task.type || "");
+      const head = document.createElement("div");
+      head.className = "task-card-head";
+      const title = document.createElement("div");
+      title.className = "task-title";
+      title.textContent = task.title || "Task";
+      head.appendChild(title);
+
+      const pills = document.createElement("div");
+      pills.className = "task-pills";
+      const typePill = document.createElement("span");
+      typePill.className = "task-pill " + (task.type || "");
+      typePill.textContent = taskTypeLabel(task.type);
+      pills.appendChild(typePill);
+      const priority = task.priority === "high" ? "high" : "normal";
+      const priorityPill = document.createElement("span");
+      priorityPill.className = "task-pill priority-" + priority;
+      priorityPill.textContent = priority + " priority";
+      pills.appendChild(priorityPill);
+      head.appendChild(pills);
+      card.appendChild(head);
+
+      if (task.subtitle) {
+        const subtitle = document.createElement("div");
+        subtitle.className = "task-subtitle";
+        subtitle.textContent = task.subtitle;
+        card.appendChild(subtitle);
+      }
+      if (task.detail) {
+        const detail = document.createElement("div");
+        detail.className = "task-detail";
+        detail.textContent = task.detail;
+        card.appendChild(detail);
+      }
+      const meta = document.createElement("div");
+      meta.className = "task-meta";
+      meta.textContent =
+        `Requester: ${task.requester || "Unknown"} · ` +
+        `${formatTaskAge(task.created_at)} · ${task.source_id || task.id || ""}`;
+      card.appendChild(meta);
+
+      const actions = Array.isArray(task.actions) ? task.actions : [];
+      if (actions.length) {
+        const actionsEl = document.createElement("div");
+        actionsEl.className = "task-actions";
+        const buttons = [];
+        actions.forEach(action => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "task-action-" + (action.action || "approve");
+          btn.textContent = action.label || action.action || "Open";
+          buttons.push(btn);
+          btn.addEventListener("click", () =>
+            decideTask(task, action, buttons));
+          actionsEl.appendChild(btn);
+        });
+        card.appendChild(actionsEl);
+      }
+      listEl.appendChild(card);
+    });
+  }
+
+  async function refreshTasks(options = {}) {
+    if (!canViewTasks()) {
+      updateTaskBadge(0);
+      return null;
+    }
+    if (tasksRefreshInFlight) return tasksRefreshInFlight;
+    tasksRefreshInFlight = (async () => {
+      try {
+        const resp = await apiFetch("/tasks", { background: true });
+        if (!resp.ok) throw new Error("tasks-load-failed");
+        const data = await resp.json();
+        const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+        const counts = data.counts || {
+          total: tasks.length, leave: 0, access: 0, follow_up: 0,
+        };
+        const newTasks = tasks.filter(task => !knownTaskIds.has(task.id));
+        const shouldNotify =
+          lastTaskCount !== null &&
+          counts.total > lastTaskCount &&
+          newTasks.length > 0 &&
+          !options.suppressToast;
+        const changed = lastTaskCount !== null && counts.total !== lastTaskCount;
+
+        currentTasks = tasks;
+        currentTaskCounts = counts;
+        knownTaskIds = new Set(tasks.map(task => task.id));
+        lastTaskCount = counts.total;
+        updateTaskBadge(counts.total);
+        renderTasks();
+        const errorEl = document.getElementById("tasksError");
+        if (errorEl) errorEl.style.display = "none";
+        if (shouldNotify) showTaskToast(newTasks[0], newTasks.length);
+        if (changed && canApproveLeave()) refreshLeave();
+        return data;
+      } catch (err) {
+        const errorEl = document.getElementById("tasksError");
+        if (errorEl) {
+          errorEl.textContent =
+            "Couldn't load tasks. Your session is still active — " +
+            "use Refresh tasks to retry.";
+          errorEl.style.display = "block";
+        }
+        return null;
+      } finally {
+        tasksRefreshInFlight = null;
+      }
+    })();
+    return tasksRefreshInFlight;
+  }
+
+  async function decideTask(task, action, buttons) {
+    buttons.forEach(btn => { btn.disabled = true; });
+    const resultEl = document.getElementById("tasksResult");
+    const errorEl = document.getElementById("tasksError");
+    try {
+      const resp = await apiFetch(action.endpoint, {
+        method: action.method || "POST",
+        body: JSON.stringify(action.body || {}),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.detail || "Task action failed");
+      const verb = action.action === "resolve"
+        ? "resolved"
+        : action.action === "reject" ? "rejected" : "approved";
+      if (resultEl) resultEl.textContent = `${task.title} — ${verb}.`;
+      if (errorEl) errorEl.style.display = "none";
+      await refreshTasks({ suppressToast: true });
+      refreshLeave();
+      if (isAdmin()) { refreshAnalytics(); refreshAdmin(); }
+    } catch (err) {
+      if (err.message !== "unauthorized" && errorEl) {
+        errorEl.textContent = err.message;
+        errorEl.style.display = "block";
+      }
+      buttons.forEach(btn => { btn.disabled = false; });
+    }
+  }
+
+  function startTaskPolling() {
+    stopTaskPolling();
+    if (!canViewTasks()) {
+      updateTaskBadge(0);
+      return;
+    }
+    refreshTasks();
+    taskPollTimer = setInterval(() => {
+      if (currentUser && canViewTasks() && getToken()) refreshTasks();
+    }, 30000);
+  }
+
+  function stopTaskPolling() {
+    if (taskPollTimer) {
+      clearInterval(taskPollTimer);
+      taskPollTimer = null;
+    }
+  }
+
+  document.querySelectorAll("[data-task-filter]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      activeTaskFilter = btn.dataset.taskFilter;
+      renderTasks();
+    });
+  });
+  document.getElementById("tasksRefresh")
+    .addEventListener("click", () => refreshTasks());
+  document.getElementById("taskToast")
+    .addEventListener("click", () => {
+      hideTaskToast();
+      activateTab("tasks", { updateHash: true });
+    });
+  document.getElementById("taskToastClose")
+    .addEventListener("click", (e) => {
+      e.stopPropagation();
+      hideTaskToast();
+    });
 
   // ---------- analytics ----------
   async function refreshAnalytics() {
@@ -2056,6 +2578,7 @@
               body: JSON.stringify({ note: "Followed up by admin" }),
             });
             refreshAdmin();
+            refreshTasks();
           } catch (err) { btn.disabled = false; }
         });
         item.appendChild(btn);

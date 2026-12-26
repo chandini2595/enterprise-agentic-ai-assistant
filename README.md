@@ -27,7 +27,7 @@ every answer carries an auditable **trace** of how it was produced.
 | **Identify opportunity** | Automation agent + `POST /opportunities` score a process (volume, minutes, error rate, systems) into hours saved, a 0–100 priority score, and a recommendation band |
 | **Design** | LangGraph `StateGraph` orchestrator + specialist agent nodes with structured tool schemas; human-in-the-loop controls designed in, not bolted on |
 | **Integrate** | Connectors for Workday (HR data), ServiceNow (tickets/approvals), SharePoint (documents/access), with `GET /integrations` health checks |
-| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 209-test pytest suite |
+| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 219-test pytest suite |
 | **Deploy** | FastAPI service + chat UI, deployed on Vercel; Docker image included |
 | **Monitor** | Admin-only monitoring: adoption analytics, per-agent performance, and an unanswered-request queue so admins can follow up with people who got no answer |
 | **Responsible AI** | PII masking before the LLM, RBAC by role, cross-employee data guard, least-privilege connectors, human approval for writes, full answer trace |
@@ -91,9 +91,18 @@ every answer carries an auditable **trace** of how it was produced.
   low-confidence counts, success rate, and average/p95 latency for admins
 - **Adoption analytics** — requests, denials, and estimated minutes saved
   (estimate: ~10 minutes per auto-answered request)
+- **Manager/admin Tasks inbox** — a role-scoped notification tab
+  (`#tasks`, managers + admins only) aggregates pending leave approvals
+  (assigned manager / HR admin), IT access approvals (IT admin), and
+  unanswered follow-ups (admins) from the existing stores — no duplicated
+  state. A sidebar count badge, document-title count, and toast notify
+  when new work arrives (30s background polling); inline Approve/Reject/
+  Resolve actions call the original authorized endpoints. Employees get
+  no Tasks tab and an empty `GET /tasks` list
 - **FastAPI + tabbed UI** — one process serves the API, Swagger docs, and the
-  single-file UI with Assistant, Automation, and admin-only Admin and
-  Tracing tabs (`#assistant`, `#automation`, `#admin`, `#tracing`)
+  single-file UI with Assistant, Automation, manager/admin Tasks, and
+  admin-only Admin and Tracing tabs (`#assistant`, `#automation`,
+  `#tasks`, `#admin`, `#tracing`)
 
 ## Demo scenarios
 
@@ -102,9 +111,11 @@ every answer carries an auditable **trace** of how it was produced.
    **Request leave** chip or ask "Request leave from 2026-12-29 to
    2027-01-02": 3 business days (Jan 1 holiday + Jan 2 Saturday
    excluded), balance 14 → 11 projected, request `LR-1001` pending with
-   Rahul Verma. Log in as Rahul (manager): **Leave approvals** card in
-   the Assistant tab → **Approve** → balance becomes 11, audit trail and
-   employee notification recorded. Conflict demo: Priya requesting
+   Rahul Verma. Log in as Rahul (manager): the **Tasks** tab badge shows
+   the pending leave approval (a toast + document-title count appear when
+   it arrives while he is logged in) → open **Tasks** → **Approve** →
+   balance becomes 11, audit trail and employee notification recorded.
+   The Assistant tab's **Leave approvals** card mirrors the same queue. Conflict demo: Priya requesting
    2027-01-12 to 2027-01-14 is blocked because teammate Jordan Lee
    already has approved leave then
 3. **Legal policy with citation** — "What is our NDA policy?" (manager/admin role)
@@ -140,6 +151,7 @@ every answer carries an auditable **trace** of how it was produced.
 | `GET /leave/requests` | Own requests; managers/HR admin also see pending approvals assigned to them / all |
 | `POST /leave/requests` | Structured leave submit; eligibility checked, ineligible not created |
 | `POST /leave/requests/{id}/decide` | Approve/reject; assigned manager or HR admin only (403 otherwise, 404 unknown) |
+| `GET /tasks` | Role-scoped task inbox + counts: manager = assigned leave, HR admin = all leave, IT admin = access tickets, admins = follow-ups; employee = empty list |
 | `GET /health`, `GET /docs` | Health check, Swagger UI |
 
 All endpoints except `/`, `/health`, and `/login` require a session token.
@@ -182,7 +194,10 @@ Rahul Verma; teammate Jordan Lee's approved 2027-01-12..14 leave
 powers the conflict demo. State is in-memory per process (see
 limitations in the deployment notes): on serverless, a request created
 on one instance may not be visible on another until a shared store
-(e.g. Redis/Postgres) replaces the mock.
+(e.g. Redis/Postgres) replaces the mock. The Tasks tab polls
+`GET /tasks` every 30 seconds for badge/toast notifications;
+production would use a shared store plus websockets/push instead of
+polling.
 
 ## Architecture
 
@@ -291,7 +306,8 @@ visible so the trace tree is useful in a walkthrough.
 | `llm_client_5.py` | LLM wrapper (mock + OpenAI) |
 | `analytics_9.py` | Adoption metrics, agent performance, unanswered queue |
 | `tracing_35.py` | LangSmith agent tracing: env gating, status, input redaction |
-| `ui_20.html` | Enterprise SaaS-style UI (single file, no CDNs): sidebar tabs for Assistant (chat + trace timeline, My leave card, manager/HR-admin Leave approvals card), Automation (opportunity form), admin-only Admin (analytics, evaluation/metrics actions, unanswered queue, agent performance), and admin-only Tracing (LangSmith status, open-traces button, node/tool inspection guide) |
+| `tasks_38.py` | Manager/admin task inbox aggregation over leave, access-approval, and unanswered stores (no duplicated state) |
+| `ui_20.html` | Enterprise SaaS-style UI (single file, no CDNs): sidebar tabs for Assistant (chat + trace timeline, My leave card, manager/HR-admin Leave approvals card), Automation (opportunity form), manager/admin Tasks (badge + toast notifications, filters, inline approve/reject/resolve), admin-only Admin (analytics, evaluation/metrics actions, unanswered queue, agent performance), and admin-only Tracing (LangSmith status, open-traces button, node/tool inspection guide) |
 
 ## Run locally
 
@@ -306,7 +322,7 @@ against mock connectors and a mock LLM by default.
 ## Run tests and evaluation
 
 ```bash
-pytest -q        # 209 tests
+pytest -q        # 219 tests
 ```
 
 Or, once logged in as an admin, open `GET /eval` for the golden-case harness result.
