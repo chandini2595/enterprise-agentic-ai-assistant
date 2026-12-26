@@ -267,6 +267,20 @@ def analytics_log(state: AgentState) -> dict:
         latency_ms = round(
             (time.perf_counter() - state["started_at"]) * 1000, 1
         )
+    tools_used = state.get("tools_used", [])
+    answer = state.get("answer") or ""
+    if "decide_leave_request" in tools_used:
+        event_type = "leave_request_decided"
+    elif "submit_leave_request" in tools_used:
+        event_type = (
+            "leave_request_ineligible"
+            if "did not submit" in answer.lower()
+            else "leave_request_submitted"
+        )
+    elif "check_leave_eligibility" in tools_used:
+        event_type = "leave_eligibility_checked"
+    else:
+        event_type = "chat_request"
     log_request(
         state["user"],
         department,
@@ -274,8 +288,10 @@ def analytics_log(state: AgentState) -> dict:
         masked_query=masked_query,
         confidence=state.get("confidence"),
         reason=state.get("reason"),
-        tools_used=state.get("tools_used", []),
+        tools_used=tools_used,
         latency_ms=latency_ms,
+        event_type=event_type,
+        metadata={"tools_used": list(tools_used)},
     )
     return {"trace": [_step(
         state, "analytics_log", "analytics", "log_request", "ok",

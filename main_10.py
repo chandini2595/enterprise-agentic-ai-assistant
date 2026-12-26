@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from router_agent_8 import route
 from analytics_9 import (
     agent_performance,
+    log_request,
     mark_resolved,
     recent,
     summary,
@@ -36,6 +37,7 @@ from auth_21 import login, logout, get_user_from_token
 from approvals_23 import list_approvals, decide
 from tools_27 import list_tools, execute_tool, ToolError
 from tracing_35 import configure_tracing
+from workday_connector_6 import list_leave_requests_for
 
 app = FastAPI(
     title="Enterprise Agentic AI Assistant",
@@ -178,6 +180,148 @@ def decide_approval(
     result = decide(approval_id, user, decision.approve)
     if result is None:
         raise HTTPException(status_code=404, detail="Approval not found")
+    return result
+
+
+# ---------------------------------------------------------------------------
+# HR leave workflow: request -> manager approval -> Workday write-back
+# Identity/role always come from the session token. Employees see only
+# their own requests; managers also see pending requests assigned to
+# them; HR admins see all. Approval is the only balance write.
+# ---------------------------------------------------------------------------
+class LeaveSubmitRequest(BaseModel):
+    start_date: str
+    end_date: str
+    reason: str | None = None
+
+
+class LeaveDecisionRequest(BaseModel):
+    decision: str  # "approve" | "reject"
+    note: str | None = None
+
+
+@app.get("/leave/balance")
+def leave_balance(user: dict = Depends(current_user)):
+    """Own leave balance + manager (mock Workday)."""
+    data = list_leave_requests_for(user)
+    return {
+        "employee_id": data["employee_id"],
+        "employee_name": data["employee_name"],
+        "manager_id": data["manager_id"],
+        "manager_name": data["manager_name"],
+        "leave_balance_days": data["leave_balance_days"],
+        "source": data["source"],
+    }
+
+
+@app.get("/leave/requests")
+def leave_requests(user: dict = Depends(current_user)):
+    """Own requests; managers/HR admin also get pending approvals."""
+    return list_leave_requests_for(user)
+
+
+@app.post("/leave/requests")
+def submit_leave(req: LeaveSubmitRequest, user: dict = Depends(current_user)):
+    """Structured submit (chat uses the same governed tools).
+
+    Eligibility is checked first; ineligible requests are not
+    created and the reasons are returned with ok=False.
+    """
+    if not user.get("employee_id"):
+        raise HTTPException(status_code=403, detail="Employee record required")
+    try:
+        eligibility = execute_tool(
+            "check_leave_eligibility",
+            employee_id=user["employee_id"],
+            start_date=req.start_date,
+            end_date=req.end_date,
+        )
+        if not eligibility["eligible"]:
+            log_request(
+                user, "HR", status="ok",
+                masked_query="leave request (structured form)",
+                tools_used=["check_leave_eligibility"],
+                event_type="leave_request_ineligible",
+                metadata={"reasons": eligibility["reasons"]},
+            )
+            return {
+                "ok": False, "created": False,
+                "eligibility": eligibility, "request": None,
+            }
+        kwargs = {
+            "employee_id": user["employee_id"],
+            "start_date": req.start_date,
+            "end_date": req.end_date,
+        }
+        if req.reason:
+            kwargs["reason"] = req.reason
+        result = execute_tool("submit_leave_request", **kwargs)
+    except ToolError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    log_request(
+        user, "HR", status="ok",
+        masked_query="leave request (structured form)",
+        tools_used=["check_leave_eligibility", "submit_leave_request"],
+        event_type="leave_request_submitted",
+        metadata={
+            "request_id": (result.get("request") or {}).get("id"),
+            "business_days": eligibility["business_days"],
+        },
+    )
+    return result
+
+
+@app.post("/leave/requests/{request_id}/decide")
+def decide_leave(
+    request_id: str,
+    req: LeaveDecisionRequest,
+    user: dict = Depends(current_user),
+):
+    """Approve/reject. Assigned manager or HR admin only (403 else)."""
+    if not user.get("employee_id"):
+        raise HTTPException(status_code=403, detail="Employee record required")
+    kwargs = {
+        "request_id": request_id,
+        "manager_id": user["employee_id"],
+        "decision": req.decision,
+        "decider_role": user.get("role") or "employee",
+    }
+    if req.note:
+        kwargs["note"] = req.note
+    try:
+        result = execute_tool("decide_leave_request", **kwargs)
+    except PermissionError as e:
+        log_request(
+            user, "HR", status="denied",
+            masked_query=f"leave decision {request_id}",
+            reason=str(e),
+            tools_used=["decide_leave_request"],
+            event_type="leave_request_decision_denied",
+            metadata={"request_id": request_id},
+        )
+        raise HTTPException(status_code=403, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ToolError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    if not result.get("ok"):
+        raise HTTPException(
+            status_code=409,
+            detail=result.get("error", "Decision could not be completed"),
+        )
+    decided = result["request"]
+    log_request(
+        user, "HR", status="ok",
+        masked_query=f"leave decision {request_id}",
+        tools_used=["decide_leave_request"],
+        event_type="leave_request_decided",
+        metadata={
+            "request_id": request_id,
+            "decision": decided["status"],
+            "already_decided": result.get("already_decided", False),
+            "business_days": decided["business_days"],
+        },
+    )
     return result
 
 

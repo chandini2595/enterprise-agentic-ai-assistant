@@ -505,6 +505,82 @@
     .form-area button:disabled { background: var(--slate-400); box-shadow: none; cursor: not-allowed; }
 
     /* ----------------------------------------------------------------
+       Assistant layout + HR leave workflow cards
+    ---------------------------------------------------------------- */
+    .assistant-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 340px;
+      gap: 20px;
+      align-items: start;
+    }
+    .leave-column { display: grid; gap: 20px; min-width: 0; }
+    .leave-balance-row {
+      display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+    }
+    .leave-balance-value {
+      font-size: 34px; font-weight: 800; letter-spacing: -.02em;
+      color: var(--slate-900);
+    }
+    .leave-balance-unit { color: var(--slate-500); font-size: 13px; font-weight: 650; }
+    .leave-manager { margin-top: 4px; color: var(--slate-500); font-size: 12.5px; }
+    .leave-list { display: grid; gap: 10px; margin-top: 14px; }
+    .leave-item {
+      border: 1px solid var(--slate-200);
+      border-left: 4px solid var(--slate-400);
+      border-radius: 12px;
+      padding: 11px 13px;
+      background: #fff;
+      font-size: 12.5px; color: var(--slate-700); line-height: 1.55;
+    }
+    .leave-item.leave-pending { border-left-color: #f59e0b; background: #fffdf5; }
+    .leave-item.leave-approved { border-left-color: #10b981; background: #f7fef9; }
+    .leave-item.leave-rejected { border-left-color: #ef4444; background: #fffafa; }
+    .leave-item-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; font-weight: 750; color: var(--slate-900);
+    }
+    .leave-status {
+      flex: none; padding: 3px 9px; border-radius: 999px;
+      font-size: 10px; font-weight: 800;
+      text-transform: uppercase; letter-spacing: .04em;
+      background: var(--slate-100); color: var(--slate-700);
+    }
+    .leave-status.pending { background: var(--amber-100); color: var(--amber-700); }
+    .leave-status.approved { background: var(--green-100); color: var(--green-700); }
+    .leave-status.rejected { background: var(--red-100); color: var(--red-700); }
+    .leave-meta { color: var(--slate-500); margin-top: 3px; }
+    .leave-actions { display: flex; gap: 8px; margin-top: 10px; }
+    .leave-actions button {
+      flex: 1; padding: 8px 10px; border-radius: 9px;
+      font-size: 12.5px; font-weight: 750; cursor: pointer;
+      transition: filter .15s, background .15s;
+    }
+    .leave-approve-btn {
+      border: none; color: #fff;
+      background: linear-gradient(135deg, var(--indigo-600), var(--violet-600));
+      box-shadow: 0 8px 16px -10px rgba(79,70,229,.8);
+    }
+    .leave-approve-btn:hover { filter: brightness(1.08); }
+    .leave-reject-btn {
+      background: #fff; color: var(--red-700);
+      border: 1px solid #fecaca;
+    }
+    .leave-reject-btn:hover { background: var(--red-50); }
+    .leave-actions button:disabled { opacity: .55; cursor: not-allowed; }
+    .leave-empty {
+      border: 1px dashed var(--slate-200); border-radius: 12px;
+      padding: 12px 14px; color: var(--slate-500);
+      font-size: 12.5px; line-height: 1.55; background: #fbfcfe;
+    }
+    .leave-refresh-btn {
+      border: 1px solid #c7d2fe; background: var(--indigo-50);
+      color: var(--indigo-700); border-radius: 999px;
+      padding: 6px 12px; font-size: 12px; font-weight: 750; cursor: pointer;
+    }
+    .leave-refresh-btn:hover { background: var(--indigo-100); }
+    .leave-error { color: var(--red-700); font-weight: 600; }
+
+    /* ----------------------------------------------------------------
        Automation and admin tabs
     ---------------------------------------------------------------- */
     .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
@@ -885,6 +961,7 @@
     ---------------------------------------------------------------- */
     @media (max-width: 1120px) {
       .admin-grid { grid-template-columns: minmax(0, 1fr); }
+      .assistant-layout { grid-template-columns: minmax(0, 1fr); }
       .chat-panel { height: 68vh; min-height: 480px; }
     }
     @media (max-width: 760px) {
@@ -1080,6 +1157,7 @@
 
       <div class="tab-panel" id="tabAssistant" role="tabpanel"
            aria-labelledby="navAssistant" data-tab-panel="assistant">
+       <div class="assistant-layout">
         <section class="card chat-panel" id="chatPanel" aria-label="Assistant chat">
           <div id="messages" class="messages">
             <div class="empty-state" id="emptyState">
@@ -1110,6 +1188,8 @@
           </div>
           <div class="chips" id="chips">
             <button type="button" class="chip" data-query="How many leave days do I have left?">Leave balance</button>
+            <button type="button" class="chip" data-query="Request leave from 2026-12-29 to 2027-01-02">Request leave</button>
+            <button type="button" class="chip" data-query="What is the status of my leave requests?">My leave requests</button>
             <button type="button" class="chip" data-query="What is our NDA policy?">NDA policy</button>
             <button type="button" class="chip" data-query="I need access to SharePoint">SharePoint access request</button>
             <button type="button" class="chip" data-query="Assess automating invoice approvals, 500 times per month, 20 minutes each, 8% error rate, 3 systems">Assess automating invoice approvals</button>
@@ -1120,6 +1200,52 @@
           </form>
         </section>
 
+        <div class="leave-column">
+          <section class="card" id="myLeaveCard" aria-label="My leave">
+            <div class="card-head">
+              <div>
+                <h2>My leave</h2>
+                <div class="card-sub">Balance and requests · mock Workday</div>
+              </div>
+              <button type="button" class="leave-refresh-btn" id="leaveRefresh">Refresh</button>
+            </div>
+            <div class="card-body">
+              <div class="leave-balance-row">
+                <span class="leave-balance-value" id="leaveBalanceValue">—</span>
+                <span class="leave-balance-unit">days available</span>
+              </div>
+              <div class="leave-manager" id="leaveManager">Manager: —</div>
+              <div class="leave-list" id="myLeaveRequests"></div>
+              <div class="hint" id="leaveHint">
+                Try in chat: &ldquo;Request leave from 2026-12-29 to
+                2027-01-02&rdquo;. Eligibility is checked first; your
+                manager must approve before Workday is updated.
+              </div>
+              <div class="hint leave-error" id="leaveError" style="display:none;"></div>
+            </div>
+          </section>
+
+          <section class="card approver-only" id="leaveApprovalsCard"
+                   aria-label="Leave approvals" style="display:none;">
+            <div class="card-head">
+              <div>
+                <h2>Leave approvals
+                  <span class="count-pill" id="leaveApprovalCount">0</span>
+                </h2>
+                <div class="card-sub">Manager / HR admin · human-in-the-loop</div>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="leave-list" id="leaveApprovals" style="margin-top:0;"></div>
+              <div class="hint">
+                Approval deducts the mock Workday balance exactly once
+                and notifies the employee (mock email/Teams).
+              </div>
+              <div class="hint leave-error" id="leaveApprovalError" style="display:none;"></div>
+            </div>
+          </section>
+        </div>
+       </div>
       </div>
 
       <div class="tab-panel" id="tabAutomation" role="tabpanel"
@@ -1370,6 +1496,10 @@
   function isAdmin() {
     return currentUser && ADMIN_ROLES.includes(currentUser.role);
   }
+  function canApproveLeave() {
+    return currentUser &&
+      (currentUser.role === "manager" || currentUser.role === "hr_admin");
+  }
 
   const TAB_COPY = {
     assistant: {
@@ -1426,8 +1556,9 @@
     if (tab === "tracing" && isAdmin()) {
       refreshTracing();
     }
-    if (tab === "assistant" && options.focusQuery) {
-      document.getElementById("query").focus();
+    if (tab === "assistant") {
+      refreshLeave();
+      if (options.focusQuery) document.getElementById("query").focus();
     }
   }
 
@@ -1463,11 +1594,15 @@
             : (el.tagName === "A" ? "flex" : "block"))
         : "none";
     });
+    document.querySelectorAll(".approver-only").forEach(el => {
+      el.style.display = canApproveLeave() ? "block" : "none";
+    });
     activateTab(tabFromHash(), {
       updateHash: true,
       replace: true,
       focusQuery: true,
     });
+    refreshLeave();
     if (isAdmin() && activeTab !== "admin" && activeTab !== "tracing") {
       refreshAnalytics();
       refreshAdmin();
@@ -1586,6 +1721,7 @@
       addMessage(
         data.status === "denied" ? "bot denied" : "bot",
         data.answer, badges.join(""), data.trace, data.latency_ms);
+      refreshLeave();
       if (isAdmin()) { refreshAnalytics(); refreshAdmin(); }
     } catch (err) {
       if (err.message !== "unauthorized") {
@@ -1683,6 +1819,157 @@
       if (err.message !== "unauthorized") resultEl.textContent = "Scoring failed: " + err.message;
     }
   });
+
+  // ---------- HR leave workflow ----------
+  function leaveItem(req, options = {}) {
+    const item = document.createElement("div");
+    const status = ["pending", "approved", "rejected"].includes(req.status)
+      ? req.status : "pending";
+    item.className = "leave-item leave-" + status;
+    const head = document.createElement("div");
+    head.className = "leave-item-head";
+    const title = document.createElement("span");
+    title.textContent = options.showEmployee
+      ? `${req.employee_name} · ${req.id}`
+      : req.id;
+    const pill = document.createElement("span");
+    pill.className = "leave-status " + status;
+    pill.textContent = status;
+    head.appendChild(title);
+    head.appendChild(pill);
+    item.appendChild(head);
+
+    const meta = document.createElement("div");
+    meta.className = "leave-meta";
+    meta.textContent =
+      `${req.start_date} to ${req.end_date} · ` +
+      `${req.business_days} business day(s)` +
+      (req.reason ? ` · ${req.reason}` : "");
+    item.appendChild(meta);
+
+    const detail = document.createElement("div");
+    detail.className = "leave-meta";
+    detail.textContent = req.status === "pending"
+      ? `Awaiting ${req.manager_name || "manager"} · balance ` +
+        `${req.balance_before} → ${req.projected_balance_after} if approved`
+      : `Decided by ${req.decided_by || "—"}` +
+        (req.balance_after != null
+          ? ` · balance after: ${req.balance_after} day(s)` : "") +
+        (req.decision_note ? ` · ${req.decision_note}` : "");
+    item.appendChild(detail);
+
+    if (options.actions && req.status === "pending") {
+      const actions = document.createElement("div");
+      actions.className = "leave-actions";
+      const approveBtn = document.createElement("button");
+      approveBtn.type = "button";
+      approveBtn.className = "leave-approve-btn";
+      approveBtn.textContent = "Approve";
+      const rejectBtn = document.createElement("button");
+      rejectBtn.type = "button";
+      rejectBtn.className = "leave-reject-btn";
+      rejectBtn.textContent = "Reject";
+      [approveBtn, rejectBtn].forEach(btn => actions.appendChild(btn));
+      approveBtn.addEventListener("click", () =>
+        decideLeave(req.id, "approve", approveBtn, rejectBtn));
+      rejectBtn.addEventListener("click", () =>
+        decideLeave(req.id, "reject", approveBtn, rejectBtn));
+      item.appendChild(actions);
+    }
+    return item;
+  }
+
+  function renderLeave(data) {
+    document.getElementById("leaveBalanceValue").textContent =
+      data.leave_balance_days != null ? data.leave_balance_days : "—";
+    document.getElementById("leaveManager").textContent =
+      "Manager: " + (data.manager_name || "—") +
+      " · mock Workday (demo data)";
+
+    const mineEl = document.getElementById("myLeaveRequests");
+    mineEl.innerHTML = "";
+    const mine = data.requests || [];
+    if (!mine.length) {
+      const empty = document.createElement("div");
+      empty.className = "leave-empty";
+      empty.textContent =
+        "No leave requests yet. Use the Request leave chip or ask " +
+        "in chat with exact dates.";
+      mineEl.appendChild(empty);
+    }
+    mine.forEach(req => mineEl.appendChild(leaveItem(req)));
+
+    const approvals = data.approvals || [];
+    document.getElementById("leaveApprovalCount").textContent =
+      approvals.length;
+    const approvalsEl = document.getElementById("leaveApprovals");
+    approvalsEl.innerHTML = "";
+    if (!approvals.length) {
+      const empty = document.createElement("div");
+      empty.className = "leave-empty";
+      empty.textContent = "No pending leave approvals.";
+      approvalsEl.appendChild(empty);
+    }
+    approvals.forEach(req => approvalsEl.appendChild(
+      leaveItem(req, { showEmployee: true, actions: true })
+    ));
+  }
+
+  async function refreshLeave() {
+    if (!currentUser) return;
+    try {
+      const r = await apiFetch("/leave/requests", { background: true });
+      if (!r.ok) throw new Error("leave-load-failed");
+      renderLeave(await r.json());
+      document.getElementById("leaveError").style.display = "none";
+      document.getElementById("leaveApprovalError").style.display = "none";
+    } catch (err) {
+      // Background refresh: never bounce to login; show retry hint.
+      const errorEl = document.getElementById("leaveError");
+      errorEl.textContent =
+        "Couldn't load leave data. Your session is still active — " +
+        "use Refresh to retry.";
+      errorEl.style.display = "block";
+    }
+  }
+
+  async function decideLeave(requestId, decision, approveBtn, rejectBtn) {
+    approveBtn.disabled = true;
+    rejectBtn.disabled = true;
+    try {
+      const r = await apiFetch(
+        `/leave/requests/${encodeURIComponent(requestId)}/decide`,
+        {
+          method: "POST",
+          body: JSON.stringify({ decision }),
+        }
+      );
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        throw new Error(data.detail || "Decision failed");
+      }
+      const req = data.request || {};
+      addMessage(
+        "bot",
+        `Leave request ${req.id || requestId} is ${req.status}. ` +
+        `Balance after decision: ${data.balance_after} day(s). ` +
+        "Employee notification queued (mock email/Teams)."
+      );
+      await refreshLeave();
+      if (isAdmin()) { refreshAnalytics(); refreshAdmin(); }
+    } catch (err) {
+      if (err.message !== "unauthorized") {
+        const errorEl = document.getElementById("leaveApprovalError");
+        errorEl.textContent = err.message;
+        errorEl.style.display = "block";
+      }
+      approveBtn.disabled = false;
+      rejectBtn.disabled = false;
+    }
+  }
+
+  document.getElementById("leaveRefresh")
+    .addEventListener("click", refreshLeave);
 
   // ---------- analytics ----------
   async function refreshAnalytics() {

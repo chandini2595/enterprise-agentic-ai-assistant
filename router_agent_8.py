@@ -21,8 +21,10 @@ import re
 # lifecycle intents carry extra weight. In production this would be an
 # LLM call or an embedding-based classifier.
 INTENT_KEYWORDS = {
-    "HR":    ["leave", "payroll", "benefit", "benefits", "onboard", "onboarding",
-              "salary", "vacation", "pto"],
+    "HR":    ["leave", "leave request", "request leave", "book leave",
+              "apply for leave", "time off", "payroll", "benefit",
+              "benefits", "onboard", "onboarding", "salary",
+              "vacation", "pto", "holiday", "holidays"],
     "LEGAL": ["nda", "contract", "privacy", "gdpr", "ip", "compliance", "legal"],
     "IT":    ["vpn", "password", "laptop", "software", "wifi", "login", "it",
               "access", "sharepoint", "permission", "grant", "github", "jira",

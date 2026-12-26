@@ -40,6 +40,8 @@ def log_request(
     reason: str | None = None,
     tools_used: list | None = None,
     latency_ms: float | None = None,
+    event_type: str | None = None,
+    metadata: dict | None = None,
 ) -> dict:
     """Append one request entry and return it.
 
@@ -60,6 +62,10 @@ def log_request(
         "reason": reason,
         "tools_used": list(tools_used or []),
         "latency_ms": latency_ms,
+        # Workflow events (e.g. leave_request_submitted/decided) ride
+        # the same log so admins can monitor outcomes, not just chats.
+        "event_type": event_type or "chat_request",
+        "metadata": dict(metadata or {}),
         # Unanswered entries start unresolved so admins can follow up;
         # answered ones need no follow-up (None = not applicable).
         "resolved": False if status in UNANSWERED_STATUSES else None,
@@ -76,6 +82,7 @@ def summary() -> dict:
     total = len(_REQUEST_LOG)
     by_dept = Counter(r["department"] for r in _REQUEST_LOG)
     by_status = Counter(r["status"] for r in _REQUEST_LOG)
+    by_event = Counter(r.get("event_type", "chat_request") for r in _REQUEST_LOG)
 
     # A simple proxy metric: assume each auto-answered ticket saves
     # ~10 minutes of manual triage (estimate, stated in the UI/README).
@@ -85,6 +92,7 @@ def summary() -> dict:
         "total_requests": total,
         "by_department": dict(by_dept),
         "by_status": dict(by_status),
+        "by_event_type": dict(by_event),
         "estimated_minutes_saved": minutes_saved,
         "unanswered_count": len(unanswered()),
     }

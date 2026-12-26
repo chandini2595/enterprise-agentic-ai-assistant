@@ -18,9 +18,10 @@ deliberately not a RAG/vector-search system.
 """
 
 import re
+from datetime import date
 
 from llm_client_5 import ask_llm
-from tools_27 import execute_tool
+from tools_27 import ToolError, execute_tool
 
 
 class BaseAgent:
@@ -55,18 +56,301 @@ class BaseAgent:
 
 
 class HRAgent(BaseAgent):
+    """HR self-service + leave-request workflow.
+
+    Leave flow (human-in-the-loop, no direct write):
+      parse dates -> check_leave_eligibility tool -> if eligible,
+      submit_leave_request tool creates a PENDING request for the
+      assigned manager -> approval (API/UI/chat) is the only path
+      that deducts the mock Workday balance.
+    """
+
     department = "HR"
 
+    _MONTHS = {
+        "jan": 1, "january": 1, "feb": 2, "february": 2,
+        "mar": 3, "march": 3, "apr": 4, "april": 4, "may": 5,
+        "jun": 6, "june": 6, "jul": 7, "july": 7,
+        "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9,
+        "oct": 10, "october": 10, "nov": 11, "november": 11,
+        "dec": 12, "december": 12,
+    }
+
+    # ------------------------------------------------------------------
+    # Intent helpers
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _is_leave_request_intent(q: str) -> bool:
+        if re.search(r"\b(approve|reject)\b.*\blr-\d+\b", q):
+            return False  # manager decision, handled separately
+        patterns = [
+            r"\b(request|book|apply for|take|schedule|submit)\b.*\b(leave|pto|vacation|time off)\b",
+            r"\b(leave|pto|vacation|time off)\b.*\b(request|from|between)\b",
+            r"\bi (need|want) (leave|pto|vacation|time off)\b",
+            r"^request leave\b",
+        ]
+        return any(re.search(pattern, q) for pattern in patterns)
+
+    @staticmethod
+    def _is_my_requests_intent(q: str) -> bool:
+        return bool(re.search(
+            r"\b(my|mine)\b.*\b(leave|pto|vacation)\b.*\b(request|requests|status)\b"
+            r"|\bleave requests?\b.*\b(status|mine|my)\b"
+            r"|\bstatus of my\b.*\b(leave|request)\b",
+            q,
+        ))
+
+    @classmethod
+    def _parse_leave_dates(cls, query: str) -> tuple[date, date] | None:
+        """Parse ISO or month-name date ranges; None if ambiguous.
+
+        Supports:
+          2026-12-29 to 2027-01-02 / 2026-12-29 - 2027-01-02
+          Dec 29 to Jan 2 / December 29, 2026 through January 2, 2027
+          a single explicit date (one-day request)
+        Missing years are inferred from today; an end month earlier
+        than the start month rolls into the next year (Dec -> Jan).
+        """
+        q = query.strip()
+
+        iso = re.findall(r"\b(20\d{2})-(\d{1,2})-(\d{1,2})\b", q)
+        if iso:
+            try:
+                dates = [date(int(y), int(m), int(d)) for y, m, d in iso[:2]]
+            except ValueError:
+                return None
+            return dates[0], dates[-1]
+
+        month_alt = "|".join(sorted(cls._MONTHS, key=len, reverse=True))
+        found = re.findall(
+            rf"\b({month_alt})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?"
+            rf"(?:\s*,?\s*(20\d{{2}}))?\b",
+            q.lower(),
+        )
+        if not found:
+            return None
+        today = date.today()
+        parsed: list[date] = []
+        for index, (month_name, day_text, year_text) in enumerate(found[:2]):
+            month = cls._MONTHS[month_name]
+            day = int(day_text)
+            if year_text:
+                year = int(year_text)
+            elif index == 0:
+                year = today.year
+                # A bare past month/day almost certainly means next
+                # year's occurrence (e.g. asking in Dec for Jan leave).
+                try:
+                    candidate = date(year, month, day)
+                except ValueError:
+                    return None
+                if candidate < today:
+                    year += 1
+            else:
+                year = parsed[0].year
+                if month < parsed[0].month:
+                    year += 1
+            try:
+                parsed.append(date(year, month, day))
+            except ValueError:
+                return None
+        return parsed[0], parsed[-1]
+
+    @staticmethod
+    def _extract_reason(query: str) -> str | None:
+        match = re.search(
+            r"\breason\s*:\s*(.+)$", query, flags=re.IGNORECASE
+        )
+        if not match:
+            return None
+        reason = match.group(1).strip().rstrip(".")
+        return reason[:200] or None
+
+    # ------------------------------------------------------------------
+    # Workflow answers
+    # ------------------------------------------------------------------
+    def _leave_request_answer(self, query: str, user: dict) -> str:
+        employee_id = user.get("employee_id")
+        if not employee_id:
+            return (
+                "I can submit leave only for your own employee record, "
+                "and your session has no employee ID. Please sign in "
+                "with your employee account."
+            )
+        parsed = self._parse_leave_dates(query)
+        if parsed is None:
+            return (
+                "I can request leave for you, but I need exact dates "
+                "so I don't guess. Please reply with a range like: "
+                "\"Request leave from 2026-12-29 to 2027-01-02\" "
+                "(or \"Request leave from Dec 29 to Jan 2\"). I'll "
+                "check your balance, company holidays, and team "
+                "conflicts, then send it to your manager for approval."
+            )
+        start, end = parsed
+
+        self.last_tools.append("check_leave_eligibility")
+        try:
+            eligibility = execute_tool(
+                "check_leave_eligibility",
+                employee_id=employee_id,
+                start_date=start.isoformat(),
+                end_date=end.isoformat(),
+            )
+        except ToolError as e:
+            return f"I couldn't validate those dates: {e}"
+
+        holiday_text = (
+            "; company holiday(s) excluded: "
+            + ", ".join(
+                f"{h['date']} ({h['name']})"
+                for h in eligibility["holidays_in_range"]
+            )
+            if eligibility["holidays_in_range"] else ""
+        )
+        summary = (
+            f"{start.isoformat()} to {end.isoformat()} is "
+            f"{eligibility['business_days']} business day(s)"
+            f"{holiday_text}. Balance: "
+            f"{eligibility['balance_before']} day(s) now, "
+            f"{eligibility['projected_balance_after']} after approval."
+        )
+
+        if not eligibility["eligible"]:
+            reasons = "\n".join(
+                f"- {reason}" for reason in eligibility["reasons"]
+            )
+            return (
+                "I checked eligibility and did not submit a request.\n"
+                f"{summary}\nWhy:\n{reasons}\n"
+                "Try different dates, or contact HR if you believe "
+                "this is wrong."
+            )
+
+        self.last_tools.append("submit_leave_request")
+        kwargs = {
+            "employee_id": employee_id,
+            "start_date": start.isoformat(),
+            "end_date": end.isoformat(),
+        }
+        reason = self._extract_reason(query)
+        if reason:
+            kwargs["reason"] = reason
+        result = execute_tool("submit_leave_request", **kwargs)
+        if not result.get("created"):
+            reasons = "\n".join(
+                f"- {item}" for item in result.get("reasons", [])
+            )
+            return (
+                "I re-checked eligibility and did not submit a "
+                f"request.\n{summary}\nWhy:\n{reasons}"
+            )
+        request = result["request"]
+        return (
+            f"Leave request {request['id']} submitted and pending "
+            "approval.\n"
+            f"{summary}\n"
+            f"Sent to {request['manager_name']} for approval "
+            "(mock email/Teams notification queued). Your balance "
+            "will be deducted in Workday only if approved; I'll "
+            "record the decision in the audit trail and notify you."
+        )
+
+    def _my_requests_answer(self, user: dict) -> str:
+        employee_id = user.get("employee_id")
+        if not employee_id:
+            return "Your session has no employee ID, so I can't list leave requests."
+        self.last_tools.append("get_my_leave_requests")
+        result = execute_tool(
+            "get_my_leave_requests", employee_id=employee_id
+        )
+        lines = [
+            f"Your leave balance is {result['leave_balance_days']} day(s)."
+        ]
+        if not result["requests"]:
+            lines.append("You have no leave requests yet.")
+        else:
+            lines.append("Your leave requests:")
+            for req in result["requests"][:10]:
+                lines.append(
+                    f"- {req['id']}: {req['start_date']} to "
+                    f"{req['end_date']} ({req['business_days']} "
+                    f"business day(s)) — {req['status']}"
+                    + (
+                        f", decided by {req['decided_by']}"
+                        if req.get("decided_by") else
+                        f", awaiting {req.get('manager_name')}"
+                    )
+                )
+        return "\n".join(lines)
+
+    def _decide_answer(self, query: str, user: dict) -> str | None:
+        match = re.search(
+            r"\b(approve|reject)\b.*?\b(LR-\d+)\b",
+            query,
+            flags=re.IGNORECASE,
+        )
+        if not match:
+            return None
+        decision, request_id = match.group(1).lower(), match.group(2).upper()
+        if not user.get("employee_id"):
+            return "Your session has no employee ID, so you can't decide leave requests."
+        self.last_tools.append("decide_leave_request")
+        kwargs = {
+            "request_id": request_id,
+            "manager_id": user["employee_id"],
+            "decision": decision,
+        }
+        if user.get("role"):
+            kwargs["decider_role"] = user["role"]
+        try:
+            result = execute_tool("decide_leave_request", **kwargs)
+        except PermissionError as e:
+            return f"Not authorized: {e}"
+        except LookupError as e:
+            return str(e)
+        except ToolError as e:
+            return f"I couldn't decide that request: {e}"
+        if not result.get("ok"):
+            return result.get("error", "The decision could not be completed.")
+        req = result["request"]
+        already = " (already decided; no duplicate write-back)" \
+            if result.get("already_decided") else ""
+        return (
+            f"Leave request {req['id']} for {req['employee_name']} "
+            f"({req['start_date']} to {req['end_date']}) is "
+            f"{req['status']}{already}. Balance after decision: "
+            f"{result['balance_after']} day(s). Employee notification "
+            "queued (mock email/Teams); audit trail updated."
+        )
+
+    def answer(self, query: str, user: dict) -> str:
+        self.last_tools = []
+        q = query.lower()
+
+        decided = self._decide_answer(query, user)
+        if decided is not None:
+            return decided
+        if self._is_my_requests_intent(q):
+            return self._my_requests_answer(user)
+        if self._is_leave_request_intent(q):
+            return self._leave_request_answer(query, user)
+        return super().answer(query, user)
+
     def _gather_context(self, query: str, user: dict) -> str:
+        q = query.lower()
         parts = []
 
-        # 1. Static policy from the KB (only if it actually matched)
+        # Policy/KB first (cited). Balance only when actually asked,
+        # so "leave policy" stays a pure cited-policy answer.
         kb_hit = self._lookup("HR", query)
         if kb_hit:
             parts.append(kb_hit)
 
-        # 2. Live Workday data if the user is asking about their own leave
-        if "leave" in query.lower() and user.get("employee_id"):
+        asks_balance = bool(re.search(
+            r"\b(balance|how many|days? (do i have|left|remaining))\b", q
+        )) and ("leave" in q or "pto" in q or "vacation" in q)
+        if asks_balance and user.get("employee_id"):
             self.last_tools.append("get_leave_balance")
             result = execute_tool(
                 "get_leave_balance", employee_id=user["employee_id"]
@@ -75,13 +359,11 @@ class HRAgent(BaseAgent):
                 f"Your current leave balance is {result['leave_balance_days']} days."
             )
 
-        # 3. Friendly fallback if neither source had anything useful
         if not parts:
             parts.append(
                 "I don't have a specific HR policy for that. "
                 "Please reach out to the HR team directly."
             )
-
         return " ".join(parts)
 
 

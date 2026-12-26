@@ -27,7 +27,17 @@ except Exception:  # pragma: no cover - langsmith absent
         return wrap
 from approvals_23 import create_approval
 from knowledge_base_2 import search_kb
-from workday_connector_6 import get_leave_balance as _workday_leave_balance
+from workday_connector_6 import (
+    LeaveAuthorizationError,
+    LeaveRequestError,
+    LeaveRequestNotFound,
+    check_leave_eligibility as _check_leave_eligibility,
+    decide_leave_request as _decide_leave_request,
+    get_employee as _workday_employee,
+    get_leave_balance as _workday_leave_balance,
+    get_my_leave_requests as _get_my_leave_requests,
+    submit_leave_request as _submit_leave_request,
+)
 
 
 class ToolError(Exception):
@@ -38,9 +48,71 @@ class ToolError(Exception):
 # Tool handlers
 # ---------------------------------------------------------------------------
 def _get_leave_balance(employee_id: str) -> dict:
+    emp = _workday_employee(employee_id)
+    return {
+        "employee_id": employee_id,
+        "employee_name": emp.get("name"),
+        "manager_id": emp.get("manager_id"),
+        "manager_name": emp.get("manager"),
+        "leave_balance_days": _workday_leave_balance(employee_id),
+        "source": "Workday connector (mock mode in demo)",
+    }
+
+
+def _check_leave(employee_id: str, start_date: str, end_date: str) -> dict:
+    """Eligibility only: balance/holidays/conflicts, no write."""
+    try:
+        return _check_leave_eligibility(employee_id, start_date, end_date)
+    except LeaveRequestError as e:
+        raise ToolError(str(e))
+
+
+def _submit_leave(
+    employee_id: str,
+    start_date: str,
+    end_date: str,
+    reason: str | None = None,
+) -> dict:
+    """Create a pending request iff eligible; never deducts balance."""
+    try:
+        return _submit_leave_request(
+            employee_id, start_date, end_date, reason=reason
+        )
+    except LeaveRequestError as e:
+        raise ToolError(str(e))
+
+
+def _decide_leave(
+    request_id: str,
+    manager_id: str,
+    decision: str,
+    note: str | None = None,
+    decider_role: str | None = None,
+) -> dict:
+    """Manager/HR-admin decision; approval writes back exactly once.
+
+    Authorization/not-found errors propagate as PermissionError /
+    LookupError so the API can map them to 403/404.
+    """
+    try:
+        return _decide_leave_request(
+            request_id,
+            manager_id,
+            decision,
+            note=note,
+            decider_role=decider_role,
+        )
+    except LeaveRequestError as e:
+        raise ToolError(str(e))
+
+
+def _my_leave_requests(employee_id: str) -> dict:
+    requests = _get_my_leave_requests(employee_id)
     return {
         "employee_id": employee_id,
         "leave_balance_days": _workday_leave_balance(employee_id),
+        "requests": requests,
+        "count": len(requests),
         "source": "Workday connector (mock mode in demo)",
     }
 
@@ -148,7 +220,11 @@ def check_integration_health() -> dict:
                 "status": "ok",
                 "mode": "mock",
                 "latency_ms": 42,
-                "capabilities": ["get_employee", "get_leave_balance", "apply_leave"],
+                "capabilities": [
+                    "get_employee", "get_leave_balance", "apply_leave",
+                    "check_leave_eligibility", "submit_leave_request",
+                    "decide_leave_request", "get_my_leave_requests",
+                ],
             },
             {
                 "name": "ServiceNow",
@@ -183,6 +259,67 @@ TOOLS: dict[str, dict] = {
             {"employee_id": {"type": "string"}}, ["employee_id"]
         ),
         "handler": _get_leave_balance,
+    },
+    "check_leave_eligibility": {
+        "name": "check_leave_eligibility",
+        "description": (
+            "Check leave eligibility without writing: business days "
+            "(weekends/company holidays excluded), balance before/after, "
+            "team conflicts, and reasons if ineligible."
+        ),
+        "input_schema": _schema(
+            {
+                "employee_id": {"type": "string"},
+                "start_date": {"type": "string"},
+                "end_date": {"type": "string"},
+            },
+            ["employee_id", "start_date", "end_date"],
+        ),
+        "handler": _check_leave,
+    },
+    "submit_leave_request": {
+        "name": "submit_leave_request",
+        "description": (
+            "Submit a pending leave request for manager approval iff "
+            "eligible. Does not deduct balance; approval does."
+        ),
+        "input_schema": _schema(
+            {
+                "employee_id": {"type": "string"},
+                "start_date": {"type": "string"},
+                "end_date": {"type": "string"},
+                "reason": {"type": "string"},
+            },
+            ["employee_id", "start_date", "end_date"],
+        ),
+        "handler": _submit_leave,
+    },
+    "decide_leave_request": {
+        "name": "decide_leave_request",
+        "description": (
+            "Approve/reject a pending leave request. Only the assigned "
+            "manager or an HR admin may decide; approval deducts the "
+            "Workday balance exactly once (idempotent)."
+        ),
+        "input_schema": _schema(
+            {
+                "request_id": {"type": "string"},
+                "manager_id": {"type": "string"},
+                "decision": {"type": "string"},
+                "note": {"type": "string"},
+                "decider_role": {"type": "string"},
+            },
+            ["request_id", "manager_id", "decision"],
+        ),
+        "handler": _decide_leave,
+    },
+    "get_my_leave_requests": {
+        "name": "get_my_leave_requests",
+        "description": "List an employee's own leave requests and balance.",
+        "input_schema": _schema(
+            {"employee_id": {"type": "string"}}, ["employee_id"]
+        ),
+        "handler": _my_leave_requests,
     },
     "lookup_policy": {
         "name": "lookup_policy",

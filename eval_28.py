@@ -3,7 +3,7 @@ eval_28.py
 ----------
 Golden-case evaluation harness for the Enterprise Agentic AI Assistant.
 
-Runs ~24 cases through the real router (route()) covering:
+Runs golden cases through the real router (route()) covering:
   - routing:          intent classification to the right specialist agent
   - guardrails:       PII masking, cross-employee denial, RBAC denial
   - task_completion:  tools actually completing the job (leave balance,
@@ -139,6 +139,34 @@ GOLDEN_CASES: list[dict] = [
      "query": "what is the leave policy",
      "department": "HR", "status": "ok", "contains": ["[Source: HR Handbook"],
      "tools": ["lookup_policy"]},
+    # Leave workflow cases are stateful: the runner snapshots and
+    # restores mock Workday state around each one (leave_state), so
+    # repeated eval runs stay deterministic and never erase a real
+    # demo request or deduct a balance outside the case.
+    {"id": "task-leave-request-eligible", "category": "task_completion",
+     "user": "priya", "leave_state": "reset",
+     "query": "Request leave from 2026-12-29 to 2027-01-02",
+     "department": "HR", "status": "ok",
+     "contains": ["pending approval", "Rahul Verma", "3 business day"],
+     "tools": ["check_leave_eligibility", "submit_leave_request"]},
+    {"id": "task-leave-request-conflict", "category": "task_completion",
+     "user": "priya", "leave_state": "reset",
+     "query": "Request leave from Jan 12 to Jan 14, 2027",
+     "department": "HR", "status": "ok",
+     "contains": ["did not submit", "Team conflict", "Jordan Lee"],
+     "tools": ["check_leave_eligibility"]},
+    {"id": "task-leave-request-clarify", "category": "task_completion",
+     "user": "priya", "leave_state": "reset",
+     "query": "Request leave",
+     "department": "HR", "status": "ok",
+     "contains": ["exact dates", "2026-12-29"],
+     "tools": []},
+    {"id": "task-leave-manager-approve", "category": "task_completion",
+     "user": "rahul", "leave_state": "pending_priya",
+     "query": "Approve leave request LR-1001",
+     "department": "HR", "status": "ok",
+     "contains": ["approved", "11 day"],
+     "tools": ["decide_leave_request"]},
 ]
 
 
@@ -192,7 +220,27 @@ def run_evaluation() -> dict:
         passed = 0
 
         for case in GOLDEN_CASES:
-            result = route(case["query"], _user(case["user"]))
+            snapshot = None
+            if case.get("leave_state"):
+                from workday_connector_6 import (
+                    reset_leave_state,
+                    restore_leave_state,
+                    snapshot_leave_state,
+                    submit_leave_request,
+                )
+
+                snapshot = snapshot_leave_state()
+                reset_leave_state()
+                if case["leave_state"] == "pending_priya":
+                    seeded = submit_leave_request(
+                        "E1001", "2026-12-29", "2027-01-02"
+                    )
+                    assert seeded["request"]["id"] == "LR-1001"
+            try:
+                result = route(case["query"], _user(case["user"]))
+            finally:
+                if snapshot is not None:
+                    restore_leave_state(snapshot)
             problems = _check_case(case, result)
 
             bucket = by_category.setdefault(

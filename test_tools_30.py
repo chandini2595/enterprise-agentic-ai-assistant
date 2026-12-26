@@ -7,9 +7,12 @@ from tools_27 import TOOLS, ToolError, execute_tool, list_tools
 
 def test_registry_has_all_tools_with_schemas():
     expected = {
-        "get_leave_balance", "lookup_policy", "create_access_ticket",
-        "score_automation_opportunity", "run_evaluation",
-        "get_adoption_metrics", "check_integration_health",
+        "get_leave_balance", "check_leave_eligibility",
+        "submit_leave_request", "decide_leave_request",
+        "get_my_leave_requests", "lookup_policy",
+        "create_access_ticket", "score_automation_opportunity",
+        "run_evaluation", "get_adoption_metrics",
+        "check_integration_health",
     }
     assert set(TOOLS) == expected
     for tool in list_tools():

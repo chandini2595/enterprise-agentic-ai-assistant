@@ -27,14 +27,16 @@ every answer carries an auditable **trace** of how it was produced.
 | **Identify opportunity** | Automation agent + `POST /opportunities` score a process (volume, minutes, error rate, systems) into hours saved, a 0–100 priority score, and a recommendation band |
 | **Design** | LangGraph `StateGraph` orchestrator + specialist agent nodes with structured tool schemas; human-in-the-loop controls designed in, not bolted on |
 | **Integrate** | Connectors for Workday (HR data), ServiceNow (tickets/approvals), SharePoint (documents/access), with `GET /integrations` health checks |
-| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 187-test pytest suite |
+| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 209-test pytest suite |
 | **Deploy** | FastAPI service + chat UI, deployed on Vercel; Docker image included |
 | **Monitor** | Admin-only monitoring: adoption analytics, per-agent performance, and an unanswered-request queue so admins can follow up with people who got no answer |
 | **Responsible AI** | PII masking before the LLM, RBAC by role, cross-employee data guard, least-privilege connectors, human approval for writes, full answer trace |
 
 ## Agents
 
-- **HR agent** — leave balance via the Workday connector, cited policy lookup
+- **HR agent** — leave balance and leave-request workflow via the
+  Workday connector (eligibility check → manager approval → write-back),
+  cited policy lookup
 - **Legal agent** — cited policy answers (NDA, privacy, compliance)
 - **IT agent** — runbook answers; access requests become human-approved tickets
 - **Automation agent** — assesses an automation opportunity from a chat
@@ -51,20 +53,30 @@ every answer carries an auditable **trace** of how it was produced.
   `cross_employee_guard` → `classify_intent` (+ confidence) → `rbac_check` →
   specialist agent node → tools executed → `analytics_log`, with latency.
   Denied requests show the conditional edge that short-circuited to analytics
-- **Structured tools** — `get_leave_balance`, `lookup_policy`,
-  `create_access_ticket`, `score_automation_opportunity`, `run_evaluation`,
-  `get_adoption_metrics`, `check_integration_health`, each with a JSON-schema
-  input contract and validation (`GET /tools`)
+- **Structured tools** — `get_leave_balance`, `check_leave_eligibility`,
+  `submit_leave_request`, `decide_leave_request`, `get_my_leave_requests`,
+  `lookup_policy`, `create_access_ticket`, `score_automation_opportunity`,
+  `run_evaluation`, `get_adoption_metrics`, `check_integration_health`,
+  each with a JSON-schema input contract and validation (`GET /tools`)
 - **Opportunity scoring** — deterministic hours-saved and priority model with
   stated assumptions (automation absorbs 70% of handling time; exceptions
   stay human), via chat or the UI mini-form / `POST /opportunities`
-- **Evaluation harness** — 27 golden cases; measured pass rate **100%
-  (27/27)**: routing 12/12, guardrails 7/7, task completion 8/8
+- **Evaluation harness** — 31 golden cases; measured pass rate **100%
+  (31/31)**: routing 12/12, guardrails 7/7, task completion 12/12
+  (including state-isolated leave-request eligible/conflict/clarify/
+  manager-approve cases)
 - **Session-based login** — role resolved server-side, never trusted from the UI
 - **PII masking** — emails, phones, SSNs, and cards redacted before the LLM
 - **RBAC** — department-level access enforced at the router
 - **Cross-employee safety guard** — refuses queries about other employees' data
 - **Human-in-the-loop approvals** — access requests create tickets, not auto-grants
+- **HR leave workflow** — chat request with exact dates → eligibility
+  tools validate business days (weekends + company holidays excluded),
+  balance, and team conflicts → pending request to the assigned manager
+  → approval is the only path that deducts the (mock) Workday balance,
+  exactly once, with audit trail + queued notifications. Ineligible
+  requests are explained and never created; missing dates trigger a
+  clarifying question instead of a guess
 - **Citations** — policy answers cite their source document
 - **Admin-only monitoring** — adoption analytics, evaluation, tool registry,
   and integration health are restricted to admin roles (`hr_admin`,
@@ -86,18 +98,27 @@ every answer carries an auditable **trace** of how it was produced.
 ## Demo scenarios
 
 1. **PTO balance** — "How many leave days do I have left?" (Workday tool + trace)
-2. **Legal policy with citation** — "What is our NDA policy?" (manager/admin role)
-3. **IT access with approval** — "I need access to SharePoint", then approve
+2. **Leave request → manager approval** — as Priya (employee) use the
+   **Request leave** chip or ask "Request leave from 2026-12-29 to
+   2027-01-02": 3 business days (Jan 1 holiday + Jan 2 Saturday
+   excluded), balance 14 → 11 projected, request `LR-1001` pending with
+   Rahul Verma. Log in as Rahul (manager): **Leave approvals** card in
+   the Assistant tab → **Approve** → balance becomes 11, audit trail and
+   employee notification recorded. Conflict demo: Priya requesting
+   2027-01-12 to 2027-01-14 is blocked because teammate Jordan Lee
+   already has approved leave then
+3. **Legal policy with citation** — "What is our NDA policy?" (manager/admin role)
+4. **IT access with approval** — "I need access to SharePoint", then approve
    the ticket as the IT admin
-4. **Automation assessment** — "Assess automating invoice approvals" or use
+5. **Automation assessment** — "Assess automating invoice approvals" or use
    the Automation opportunity form in the Automation tab
-5. **Evaluation** — log in as an admin and open the Admin tab; "Run
-   evaluation": 27/27 golden cases
-6. **Admin follow-up** — as an employee ask something unanswerable (e.g.
+6. **Evaluation** — log in as an admin and open the Admin tab; "Run
+   evaluation": 31/31 golden cases
+7. **Admin follow-up** — as an employee ask something unanswerable (e.g.
    "what is our policy"), then log in as an admin: the Admin tab lists you
    in the unanswered queue with the masked question and reason; resolve it
    after follow-up. Agent performance and adoption metrics are admin-only
-7. **Safety refusal** — ask for another employee's salary; refused before
+8. **Safety refusal** — ask for another employee's salary; refused before
    the LLM sees it
 
 ## API
@@ -115,6 +136,10 @@ every answer carries an auditable **trace** of how it was produced.
 | `GET /admin/unanswered` | Unanswered queue, newest first; `?status=&department=` filters *(admin)* |
 | `POST /admin/unanswered/{id}/resolve` | Mark a queued request resolved after follow-up *(admin)* |
 | `GET /approvals`, `POST /approvals/{id}` | Human-in-the-loop approval queue |
+| `GET /leave/balance` | Own leave balance + manager (mock Workday) |
+| `GET /leave/requests` | Own requests; managers/HR admin also see pending approvals assigned to them / all |
+| `POST /leave/requests` | Structured leave submit; eligibility checked, ineligible not created |
+| `POST /leave/requests/{id}/decide` | Approve/reject; assigned manager or HR admin only (403 otherwise, 404 unknown) |
 | `GET /health`, `GET /docs` | Health check, Swagger UI |
 
 All endpoints except `/`, `/health`, and `/login` require a session token.
@@ -127,6 +152,37 @@ client-side token discard, bounded by expiry.
 Endpoints marked *(admin)* additionally require an admin role
 (`hr_admin` / `legal_admin` / `it_admin`) and return 403 otherwise; QA and
 Monitoring chat routing is likewise admin-only.
+
+## HR leave workflow
+
+```text
+Employee (chat): "Request leave from 2026-12-29 to 2027-01-02"
+  -> cross-employee guard (own record only)
+  -> HR agent parses exact dates (asks clarification if missing)
+  -> check_leave_eligibility tool
+       business days excl. weekends + company holidays
+       balance before/after · team conflicts · reasons
+  -> ineligible? explain why, create nothing
+  -> eligible? submit_leave_request tool -> PENDING request
+       audit trail + queued manager notification (mock email/Teams)
+       balance NOT deducted yet
+  -> Manager (or HR admin) approves/rejects in UI, API, or chat
+  -> approval only: mock Workday balance deducted exactly once
+       (idempotent decide), employee notified, analytics event logged
+  -> LangSmith trace shows eligibility/submit/decide tool spans
+```
+
+Guardrails: employees can request only for themselves; only the
+assigned manager or an HR admin can decide (requesters can never
+approve their own leave); duplicate overlapping pending requests and
+approved team-leave conflicts block submission; balance is re-checked
+at approval time so it can never be overdrawn. Demo data is fictional
+and clearly labeled mock Workday — Priya Sharma (14 days) reports to
+Rahul Verma; teammate Jordan Lee's approved 2027-01-12..14 leave
+powers the conflict demo. State is in-memory per process (see
+limitations in the deployment notes): on serverless, a request created
+on one instance may not be visible on another until a shared store
+(e.g. Redis/Postgres) replaces the mock.
 
 ## Architecture
 
@@ -226,7 +282,7 @@ visible so the trace tree is useful in a walkthrough.
 | `tools_27.py` | Structured tool registry, validation, opportunity scoring, integration health |
 | `eval_28.py` | Golden-case evaluation harness (routing, guardrails, task completion) |
 | `knowledge_base_2.py` | Curated HR / Legal / IT policy entries with citations (deterministic lookup) |
-| `workday_connector_6.py` | Workday client (mock + real OAuth 2.0 REST) |
+| `workday_connector_6.py` | Workday client (mock + real OAuth 2.0 REST); mock holiday calendar, team/manager data, leave eligibility/request/decision store with audit + notifications |
 | `pii_filter_3.py` | PII detection and masking |
 | `rbac_4.py` | Role-based access control |
 | `personal_data_guard_24.py` | Cross-employee safety guard |
@@ -235,7 +291,7 @@ visible so the trace tree is useful in a walkthrough.
 | `llm_client_5.py` | LLM wrapper (mock + OpenAI) |
 | `analytics_9.py` | Adoption metrics, agent performance, unanswered queue |
 | `tracing_35.py` | LangSmith agent tracing: env gating, status, input redaction |
-| `ui_20.html` | Enterprise SaaS-style UI (single file, no CDNs): sidebar tabs for Assistant (chat + trace timeline), Automation (opportunity form), admin-only Admin (analytics, evaluation/metrics actions, unanswered queue, agent performance), and admin-only Tracing (LangSmith status, open-traces button, node/tool inspection guide) |
+| `ui_20.html` | Enterprise SaaS-style UI (single file, no CDNs): sidebar tabs for Assistant (chat + trace timeline, My leave card, manager/HR-admin Leave approvals card), Automation (opportunity form), admin-only Admin (analytics, evaluation/metrics actions, unanswered queue, agent performance), and admin-only Tracing (LangSmith status, open-traces button, node/tool inspection guide) |
 
 ## Run locally
 
@@ -250,7 +306,7 @@ against mock connectors and a mock LLM by default.
 ## Run tests and evaluation
 
 ```bash
-pytest -q        # 187 tests
+pytest -q        # 209 tests
 ```
 
 Or, once logged in as an admin, open `GET /eval` for the golden-case harness result.
@@ -262,6 +318,9 @@ Or, once logged in as an admin, open `GET /eval` for the golden-case harness res
   directory after verifying the signed session token; the token carries
   only the username and expiry, never the role.
 - Access requests go to a human approver, never auto-granted.
+- Leave writes go to a human approver too: the agent validates and
+  submits, but only the assigned manager/HR admin approval deducts
+  balance, exactly once, with an audit trail.
 - Cross-employee queries are refused before the LLM sees the prompt, so
   prompt injection cannot bypass access policy.
 - Every answer is traceable: guardrails, routing confidence, tools, latency.
