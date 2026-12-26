@@ -27,7 +27,7 @@ every answer carries an auditable **trace** of how it was produced.
 | **Identify opportunity** | Automation agent + `POST /opportunities` score a process (volume, minutes, error rate, systems) into hours saved, a 0–100 priority score, and a recommendation band |
 | **Design** | LangGraph `StateGraph` orchestrator + specialist agent nodes with structured tool schemas; human-in-the-loop controls designed in, not bolted on |
 | **Integrate** | Connectors for Workday (HR data), ServiceNow (tickets/approvals), SharePoint (documents/access), with `GET /integrations` health checks |
-| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 257-test pytest suite |
+| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 260-test pytest suite |
 | **Deploy** | FastAPI service + chat UI, deployed on Vercel; Docker image included |
 | **Monitor** | Admin-only monitoring: adoption analytics, per-agent performance, and an unanswered-request queue so admins can follow up with people who got no answer |
 | **Responsible AI** | PII masking before the LLM, RBAC by role, cross-employee data guard, least-privilege connectors, human approval for writes, full answer trace |
@@ -120,6 +120,19 @@ every answer carries an auditable **trace** of how it was produced.
   background polling); inline Approve/Complete/Reject/Resolve actions
   call the original authorized endpoints. Employees get no Tasks tab
   and an empty `GET /tasks` list
+- **Personalized chat per user/role** — one assistant front door, but
+  the greeting ("Hi Priya — how can I help?"), role context line,
+  header subtitle, and suggestion chips follow the signed-in role:
+  employees get leave/HR/Legal/access/automation chips, managers get
+  team-approval and assessment chips, and each admin gets their queue
+  plus evaluation/integration actions (chips either send a chat
+  message, open a tab, or run an existing admin action). Chat history
+  is saved per user in browser `localStorage` keyed by employee ID
+  (newest 50 messages, structured badges/trace summary re-rendered
+  escaped), restored on that user's next login, never shown to
+  another user, and removable with **Clear chat**. This is a demo
+  convenience: production would store history server-side per user
+  with a retention policy and PII handling
 - **FastAPI + tabbed UI** — one process serves the API, Swagger docs, and the
   single-file UI with Assistant, universal Requests, Automation,
   manager/admin Tasks, and admin-only Admin and Tracing tabs
@@ -164,6 +177,12 @@ every answer carries an auditable **trace** of how it was produced.
    "what is our policy"), then log in as an admin: the Admin tab lists you
    in the unanswered queue with the masked question and reason; resolve it
    after follow-up. Agent performance and adoption metrics are admin-only
+7b. **Personalization** — log in as Priya (employee), Rahul
+   (manager), Meera (HR admin), Alex (Legal admin), and Sam (IT
+   admin) in turn: greeting, subtitle, and chips change per role.
+   Chat as Priya, log out, log in as Rahul — Priya's chat is not
+   visible; back as Priya it is restored. **Clear chat** removes
+   only your own saved history
 8. **Safety refusal** — ask for another employee's salary; refused before
    the LLM sees it
 
@@ -387,7 +406,7 @@ against mock connectors and a mock LLM by default.
 ## Run tests and evaluation
 
 ```bash
-pytest -q        # 257 tests
+pytest -q        # 260 tests
 ```
 
 Or, once logged in as an admin, open `GET /eval` for the golden-case harness result.

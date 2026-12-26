@@ -470,6 +470,21 @@
     .trace-step:last-child::after { display: none; }
     .trace-step b { color: var(--slate-900); font-weight: 650; }
 
+    .empty-state .empty-context {
+      color: var(--indigo-700); font-weight: 650; margin-bottom: 6px;
+    }
+    .chat-tools {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 10px 18px 0;
+    }
+    .chat-history-note { color: var(--slate-500); font-size: 12px; }
+    .clear-chat-btn {
+      border: 1px solid var(--slate-200); background: #fff;
+      color: var(--slate-700); border-radius: 999px;
+      padding: 5px 12px; font-size: 12px; font-weight: 650; cursor: pointer;
+    }
+    .clear-chat-btn:hover { border-color: #c7d2fe; color: var(--indigo-700); }
+    .clear-chat-btn:disabled { opacity: .45; cursor: default; }
     .chips {
       display: flex; flex-wrap: wrap; gap: 8px;
       padding: 12px 18px 4px;
@@ -1390,24 +1405,18 @@
                   <circle cx="32" cy="32" r="1.9" fill="#0f172a"/>
           </svg>
               </div>
-              <div class="empty-title">How can the agents help?</div>
-              Ask a question below — the orchestrator routes it to the
-              right specialist through governed tools. Try:
-              <span class="example">&ldquo;How many leave days do I have?&rdquo;</span>
-              <span class="example">&ldquo;Reset my password, email priya@acme.com&rdquo;</span>
-              <span class="example">&ldquo;What is our NDA policy?&rdquo;</span>
+              <div class="empty-title" id="greetingTitle">How can the agents help?</div>
+              <div class="empty-context" id="greetingContext"></div>
+              Ask below — the orchestrator routes it to the right
+              specialist through governed tools. Try:
+              <div id="greetingExamples"></div>
             </div>
           </div>
-          <div class="chips" id="chips">
-            <button type="button" class="chip" data-query="How many leave days do I have left?">Leave balance</button>
-            <button type="button" class="chip" data-query="Request leave from 2026-12-29 to 2027-01-02">Request leave</button>
-            <button type="button" class="chip" data-query="What is the status of my leave requests?">My leave requests</button>
-            <button type="button" class="chip" data-query="I need HR help with benefits enrollment">HR help request</button>
-            <button type="button" class="chip" data-query="Raise a legal request about contract review">Legal help request</button>
-            <button type="button" class="chip" data-query="Automation idea: automate invoice approvals">Automation idea</button>
-            <button type="button" class="chip" data-query="I need access to SharePoint">SharePoint access request</button>
-            <button type="button" class="chip" data-query="Assess automating invoice approvals, 500 times per month, 20 minutes each, 8% error rate, 3 systems">Assess automating invoice approvals</button>
+          <div class="chat-tools">
+            <span class="chat-history-note" id="chatHistoryNote">Your chat history is saved for you on this device.</span>
+            <button type="button" class="clear-chat-btn" id="clearChatBtn">Clear chat</button>
           </div>
+          <div class="chips" id="chips" aria-label="Suggestions for your role"></div>
           <form id="askForm" class="form-area">
             <input id="query" placeholder="Ask a question..." required autocomplete="off" aria-label="Ask a question">
             <button type="submit" id="sendBtn">Send</button>
@@ -1781,6 +1790,11 @@
     updateTaskBadge(0);
     updateNotificationBadge(0);
     hideTaskToast();
+    // Clear the visible chat so the next user never sees it; each
+    // user's own history stays stored under their employee key.
+    const messages = document.getElementById("messages");
+    if (messages) messages.innerHTML = "";
+    currentChatHistory = [];
   }
   const ADMIN_ROLES = ["hr_admin", "legal_admin", "it_admin"];
   const TASK_ROLES = ["manager", "hr_admin", "legal_admin", "it_admin"];
@@ -1804,11 +1818,145 @@
   let notificationsRefreshInFlight = null;
   let taskAttentionCount = 0;
   let notificationAttentionCount = 0;
+  let currentChatHistory = [];
   function isAdmin() {
     return currentUser && ADMIN_ROLES.includes(currentUser.role);
   }
   function canViewTasks() {
     return currentUser && TASK_ROLES.includes(currentUser.role);
+  }
+
+
+  // ---------- per-user / per-role personalization ----------
+  // One assistant front door, but greeting, context, and suggestion
+  // chips follow the signed-in user's role. Chips either send a chat
+  // message ({query}), open a tab ({tab}, label ends with ->), or run
+  // an existing admin action ({action}).
+  const ROLE_PERSONALIZATION = {
+    employee: {
+      label: "Employee",
+      context: "HR · IT · Legal help — ask, request, and track",
+      examples: [
+        "How many leave days do I have left?",
+        "I need HR help with benefits enrollment",
+        "I need access to SharePoint",
+      ],
+      chips: [
+        { label: "Leave balance", query: "How many leave days do I have left?" },
+        { label: "Request leave", query: "Request leave from 2026-12-29 to 2027-01-02" },
+        { label: "HR help request", query: "I need HR help with benefits enrollment" },
+        { label: "Legal help request", query: "Raise a legal request about contract review" },
+        { label: "SharePoint access", query: "I need access to SharePoint" },
+        { label: "Automation idea", query: "Automation idea: automate invoice approvals" },
+      ],
+    },
+    manager: {
+      label: "Manager",
+      context: "Team approvals · your requests · automation ideas",
+      examples: [
+        "Open Tasks to approve your team's leave requests",
+        "Request leave from 2026-12-29 to 2027-01-02",
+        "Assess automating invoice approvals",
+      ],
+      chips: [
+        { label: "Team leave approvals →", tab: "tasks" },
+        { label: "Request leave", query: "Request leave from 2026-12-29 to 2027-01-02" },
+        { label: "HR help request", query: "I need HR help with benefits enrollment" },
+        { label: "Assess automating invoice approvals", query: "Assess automating invoice approvals, 500 times per month, 20 minutes each, 8% error rate, 3 systems" },
+        { label: "My leave requests", query: "What is the status of my leave requests?" },
+      ],
+    },
+    hr_admin: {
+      label: "HR Admin",
+      context: "HR queue · leave approvals · evaluation & follow-up",
+      examples: [
+        "Run the evaluation harness from Admin",
+        "Open Tasks for HR requests and leave approvals",
+        "Check the unanswered queue in Admin",
+      ],
+      chips: [
+        { label: "Run evaluation", action: "eval" },
+        { label: "Unanswered queue →", tab: "admin" },
+        { label: "HR tasks →", tab: "tasks" },
+        { label: "Leave approvals →", tab: "tasks" },
+      ],
+    },
+    legal_admin: {
+      label: "Legal Admin",
+      context: "Legal queue · policy answers · evaluation",
+      examples: [
+        "What is our NDA policy?",
+        "Open Tasks for legal requests",
+        "Run the evaluation harness from Admin",
+      ],
+      chips: [
+        { label: "Legal tasks →", tab: "tasks" },
+        { label: "NDA policy", query: "What is our NDA policy?" },
+        { label: "Run evaluation", action: "eval" },
+      ],
+    },
+    it_admin: {
+      label: "IT Admin",
+      context: "Access approvals · integration health · evaluation",
+      examples: [
+        "Open Tasks for access approvals",
+        "Check integration health",
+        "Run the evaluation harness from Admin",
+      ],
+      chips: [
+        { label: "Access approvals →", tab: "tasks" },
+        { label: "Integration health", action: "integrations" },
+        { label: "Run evaluation", action: "eval" },
+      ],
+    },
+  };
+
+  function personalizationFor(user) {
+    return ROLE_PERSONALIZATION[user && user.role] ||
+      ROLE_PERSONALIZATION.employee;
+  }
+  function firstName(user) {
+    return ((user && user.name) || "there").split(/\s+/)[0];
+  }
+
+  // Per-user chat history (demo): localStorage keyed by employee_id,
+  // so logging out and in as someone else never shows their chat,
+  // and your own history is restored when you return. Production
+  // would store this server-side with a retention policy.
+  const CHAT_HISTORY_PREFIX = "ea_chat_history:";
+  const CHAT_HISTORY_MAX = 50;
+  function chatHistoryKey(user) {
+    const id = user && (user.employee_id || user.username || user.name);
+    return id ? CHAT_HISTORY_PREFIX + id : null;
+  }
+  function loadChatHistory(user) {
+    const key = chatHistoryKey(user);
+    if (!key) return [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || "[]");
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(entry => entry &&
+        typeof entry.cls === "string" && typeof entry.text === "string"
+      ).slice(-CHAT_HISTORY_MAX);
+    } catch { return []; }
+  }
+  function saveChatHistory() {
+    const key = chatHistoryKey(currentUser);
+    if (!key) return;
+    currentChatHistory = currentChatHistory.slice(-CHAT_HISTORY_MAX);
+    try {
+      localStorage.setItem(key, JSON.stringify(currentChatHistory));
+    } catch {
+      // Quota: keep only the newest half and retry once.
+      currentChatHistory = currentChatHistory.slice(-25);
+      try { localStorage.setItem(key, JSON.stringify(currentChatHistory)); }
+      catch {}
+    }
+    updateClearChatButton();
+  }
+  function updateClearChatButton() {
+    const btn = document.getElementById("clearChatBtn");
+    if (btn) btn.disabled = currentChatHistory.length === 0;
   }
 
   const TAB_COPY = {
@@ -1860,7 +2008,10 @@
     });
 
     document.getElementById("pageTitle").textContent = TAB_COPY[tab].title;
-    document.getElementById("pageSubtitle").textContent = TAB_COPY[tab].subtitle;
+    document.getElementById("pageSubtitle").textContent =
+      tab === "assistant" && currentUser
+        ? `${firstName(currentUser)} · ${personalizationFor(currentUser).label} — ${personalizationFor(currentUser).context}`
+        : TAB_COPY[tab].subtitle;
 
     if (options.updateHash && window.location.hash !== "#" + tab) {
       const url = "#" + tab;
@@ -1906,7 +2057,8 @@
     document.getElementById("loginScreen").style.display = "none";
     document.getElementById("appScreen").style.display   = "flex";
     document.getElementById("userName").textContent = user.name;
-    document.getElementById("userRole").textContent = user.role;
+    document.getElementById("userRole").textContent =
+      personalizationFor(user).label;
     document.getElementById("userInitials").textContent =
       (user.name || "?").split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase();
     // Monitoring/evaluation/unanswered/tracing data is admin-only:
@@ -1927,6 +2079,7 @@
     knownNotificationIds = new Set();
     taskAttentionCount = 0;
     notificationAttentionCount = 0;
+    personalizeChat(user);
     activateTab(tabFromHash(), {
       updateHash: true,
       replace: true,
@@ -1998,19 +2151,113 @@
 
   // ---------- chat ----------
   const messagesEl = document.getElementById("messages");
-  const emptyStateEl = document.getElementById("emptyState");
+  const emptyStateTemplate =
+    document.getElementById("emptyState").cloneNode(true);
 
-  function addMessage(cls, text, meta, trace, latencyMs) {
-    if (emptyStateEl && emptyStateEl.parentNode) emptyStateEl.remove();
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, ch => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;",
+      '"': "&quot;", "'": "&#39;",
+    }[ch]));
+  }
+
+  // Badges are rebuilt from structured metadata (never stored HTML),
+  // so restored history renders exactly like a live reply, escaped.
+  function badgesHtml(meta) {
+    if (!meta) return "";
+    const badges = [];
+    if (meta.department) {
+      badges.push(`<span class="badge dept">${escapeHtml(meta.department)}</span>`);
+    }
+    if (meta.status) {
+      const statusClass = ["ok", "denied", "no_answer", "low_confidence"]
+        .includes(meta.status) ? meta.status : "denied";
+      badges.push(`<span class="badge ${statusClass}">${escapeHtml(meta.status)}</span>`);
+    }
+    if (meta.confidence != null) {
+      badges.push(`<span class="badge dept">confidence ${escapeHtml(meta.confidence)}</span>`);
+    }
+    (meta.pii_detected || []).forEach(kind => {
+      badges.push(`<span class="badge pii">PII: ${escapeHtml(kind)}</span>`);
+    });
+    return badges.join("");
+  }
+
+  function renderEmptyState() {
+    const empty = emptyStateTemplate.cloneNode(true);
+    const persona = personalizationFor(currentUser);
+    empty.querySelector("#greetingTitle").textContent =
+      `Hi ${firstName(currentUser)} — how can I help?`;
+    empty.querySelector("#greetingContext").textContent =
+      `${persona.label} · ${persona.context}`;
+    const examples = empty.querySelector("#greetingExamples");
+    persona.examples.forEach(example => {
+      const span = document.createElement("span");
+      span.className = "example";
+      span.textContent = `\u201C${example}\u201D`;
+      examples.appendChild(span);
+    });
+    messagesEl.appendChild(empty);
+  }
+
+  function renderRoleChips() {
+    const chipsEl = document.getElementById("chips");
+    chipsEl.innerHTML = "";
+    personalizationFor(currentUser).chips.forEach(chip => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip";
+      btn.textContent = chip.label;
+      if (chip.query) btn.dataset.query = chip.query;
+      btn.addEventListener("click", () => {
+        if (chip.query) sendQuery(chip.query);
+        else if (chip.tab) {
+          activateTab(chip.tab, { updateHash: true });
+        } else if (chip.action === "eval") runEvaluation();
+        else if (chip.action === "integrations") runIntegrationHealth();
+      });
+      chipsEl.appendChild(btn);
+    });
+  }
+
+  // On login: this user's chips + only this user's saved history.
+  function personalizeChat(user) {
+    renderRoleChips();
+    currentChatHistory = loadChatHistory(user);
+    messagesEl.innerHTML = "";
+    if (currentChatHistory.length) {
+      currentChatHistory.forEach(entry => addMessage(
+        entry.cls, entry.text, entry.meta, entry.trace,
+        entry.latency_ms, { record: false }));
+    } else {
+      renderEmptyState();
+    }
+    updateClearChatButton();
+  }
+
+  document.getElementById("clearChatBtn").addEventListener("click", () => {
+    const key = chatHistoryKey(currentUser);
+    if (key) { try { localStorage.removeItem(key); } catch {} }
+    currentChatHistory = [];
+    messagesEl.innerHTML = "";
+    renderEmptyState();
+    updateClearChatButton();
+    document.getElementById("query").focus();
+  });
+
+  function addMessage(cls, text, meta, trace, latencyMs, options = {}) {
+    const empty = document.getElementById("emptyState");
+    if (empty && empty.parentNode) empty.remove();
     const div = document.createElement("div");
     div.className = "msg " + cls;
     const body = document.createElement("div");
     body.textContent = text;
     div.appendChild(body);
-    if (meta) {
+    const metaHtml = badgesHtml(meta);
+    if (metaHtml) {
       const metaDiv = document.createElement("div");
       metaDiv.className = "meta";
-      metaDiv.innerHTML = meta;
+      metaDiv.innerHTML = metaHtml;
       div.appendChild(metaDiv);
     }
     if (trace && trace.length) {
@@ -2036,6 +2283,19 @@
     }
     messagesEl.appendChild(div);
     messagesEl.scrollTop = messagesEl.scrollHeight;
+    if (options.record !== false && currentUser) {
+      currentChatHistory.push({
+        cls, text,
+        meta: meta || null,
+        trace: (trace || []).slice(0, 12).map(step => ({
+          step: step.step, agent: step.agent, action: step.action,
+          status: step.status,
+          detail: String(step.detail || "").slice(0, 300),
+        })),
+        latency_ms: latencyMs != null ? latencyMs : null,
+      });
+      saveChatHistory();
+    }
   }
 
   async function sendQuery(query) {
@@ -2048,20 +2308,14 @@
         body: JSON.stringify({ query }),
       });
       const data = await r.json();
-      const badges = [];
-      if (data.department) badges.push(`<span class="badge dept">${data.department}</span>`);
-      const statusClass = ['ok', 'denied', 'no_answer', 'low_confidence']
-        .includes(data.status) ? data.status : 'denied';
-      badges.push(`<span class="badge ${statusClass}">${data.status}</span>`);
-      if (data.confidence != null) {
-        badges.push(`<span class="badge dept">confidence ${data.confidence}</span>`);
-      }
-      (data.pii_detected || []).forEach(p => {
-        badges.push(`<span class="badge pii">PII: ${p}</span>`);
-      });
       addMessage(
         data.status === "denied" ? "bot denied" : "bot",
-        data.answer, badges.join(""), data.trace, data.latency_ms);
+        data.answer,
+        {
+          department: data.department, status: data.status,
+          confidence: data.confidence, pii_detected: data.pii_detected,
+        },
+        data.trace, data.latency_ms);
       rememberChatRequest(query, data.answer);
       refreshMyRequests();
       refreshNotifications();
@@ -2086,11 +2340,7 @@
     sendQuery(query);
   });
 
-  document.querySelectorAll("#chips .chip[data-query]").forEach(chip => {
-    chip.addEventListener("click", () => sendQuery(chip.dataset.query));
-  });
-
-  document.getElementById("chipEval").addEventListener("click", async () => {
+  async function runEvaluation() {
     const resultEl = document.getElementById("adminActionResult");
     resultEl.textContent = "Running evaluation…";
     addMessage("user", "Run evaluation");
@@ -2114,7 +2364,29 @@
         addMessage("bot denied", "Eval failed: " + err.message);
       }
     }
-  });
+  }
+  document.getElementById("chipEval")
+    .addEventListener("click", runEvaluation);
+
+  async function runIntegrationHealth() {
+    addMessage("user", "Check integration health");
+    try {
+      const r = await apiFetch("/integrations");
+      const d = await r.json();
+      const items = (d.integrations || d || []);
+      const lines = (Array.isArray(items) ? items : []).map(item =>
+        `${item.name}: ${item.status}` +
+        (item.latency_ms != null ? ` (${item.latency_ms} ms)` : "") +
+        (item.mode ? ` · ${item.mode}` : ""));
+      addMessage("bot", lines.length
+        ? "Integration health — " + lines.join("; ") + "."
+        : "Integration health: no integrations reported.");
+    } catch (err) {
+      if (err.message !== "unauthorized") {
+        addMessage("bot denied", "Integration check failed: " + err.message);
+      }
+    }
+  }
 
   document.getElementById("chipMetrics").addEventListener("click", async () => {
     const resultEl = document.getElementById("adminActionResult");

@@ -161,8 +161,9 @@ def test_no_dangling_get_element_by_id_refs():
 
 
 def test_leave_chat_chips_and_tabs_kept():
-    assert 'data-query="Request leave from 2026-12-29 to 2027-01-02"' in UI
-    assert ">My leave requests</button>" in UI
+    # Chips are rendered per role from ROLE_PERSONALIZATION now.
+    assert 'query: "Request leave from 2026-12-29 to 2027-01-02"' in UI
+    assert 'label: "My leave requests"' in UI
     for tab in ("assistant", "requests", "automation", "tasks",
                 "admin", "tracing"):
         assert f'data-tab-panel="{tab}"' in UI
@@ -185,6 +186,114 @@ def test_requests_tab_is_tracking_only_no_form():
 
 
 def test_request_example_chips_present():
-    assert 'data-query="I need HR help with benefits enrollment"' in UI
-    assert 'data-query="Raise a legal request about contract review"' in UI
-    assert 'data-query="Automation idea: automate invoice approvals"' in UI
+    assert 'query: "I need HR help with benefits enrollment"' in UI
+    assert 'query: "Raise a legal request about contract review"' in UI
+    assert 'query: "Automation idea: automate invoice approvals"' in UI
+
+
+# ---- per-user / per-role chat personalization ----
+
+def test_personalized_greeting_and_clear_chat_markup():
+    for element_id in ("greetingTitle", "greetingContext",
+                       "greetingExamples", "clearChatBtn", "chips"):
+        assert f'id="{element_id}"' in UI
+    assert "Hi ${firstName(currentUser)} — how can I help?" in UI
+    assert "personalizeChat(user)" in extract_function("showApp")
+    # Header subtitle carries name + role context on Assistant.
+    assert "personalizationFor(currentUser).label" in UI
+
+
+def test_history_is_keyed_by_employee_and_survives_logout():
+    assert 'CHAT_HISTORY_PREFIX = "ea_chat_history:"' in UI
+    assert "user.employee_id || user.username" in UI
+    assert "CHAT_HISTORY_MAX = 50" in UI
+    # Logout / showLogin clear the visible chat, never stored history.
+    start = UI.index('getElementById("logoutBtn")')
+    handler = UI[start:start + 800]
+    assert "ea_chat_history" not in handler
+    assert "chatHistoryKey" not in handler
+    login_body = extract_function("showLogin")
+    assert 'messages.innerHTML = ""' in login_body
+    assert "localStorage.removeItem" not in login_body
+    # Clear chat removes only the current user's key.
+    clear_start = UI.index('getElementById("clearChatBtn").addEventListener')
+    clear_handler = UI[clear_start:clear_start + 600]
+    assert "localStorage.removeItem(key)" in clear_handler
+    assert "chatHistoryKey(currentUser)" in clear_handler
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
+def test_role_chips_greeting_and_history_isolation_in_node(tmp_path):
+    block = UI[UI.index("const ROLE_PERSONALIZATION"):
+               UI.index("const TAB_COPY")]
+    harness = """
+let currentUser = null;
+let currentChatHistory = [];
+const store = {};
+const localStorage = {
+  getItem: k => (k in store ? store[k] : null),
+  setItem: (k, v) => { store[k] = String(v); },
+  removeItem: k => { delete store[k]; },
+};
+const document = { getElementById: () => null };
+""" + block + "\n".join(
+        extract_function(name)
+        for name in ("escapeHtml", "badgesHtml")
+    ) + """
+const assert = require("assert");
+// Greeting data per role.
+const priya = { name: "Priya Sharma", role: "employee", employee_id: "E1001" };
+const rahul = { name: "Rahul Verma", role: "manager", employee_id: "E1002" };
+assert.strictEqual(firstName(priya), "Priya");
+assert.strictEqual(personalizationFor(priya).label, "Employee");
+assert.strictEqual(personalizationFor(rahul).label, "Manager");
+assert.strictEqual(personalizationFor({ role: "hr_admin" }).label, "HR Admin");
+assert.strictEqual(personalizationFor({ role: "legal_admin" }).label, "Legal Admin");
+assert.strictEqual(personalizationFor({ role: "it_admin" }).label, "IT Admin");
+// Role chips: right actions, no dead/admin chips for employee+manager.
+const labels = role => personalizationFor({ role }).chips.map(c => c.label);
+assert.ok(labels("employee").includes("Leave balance"));
+assert.ok(labels("employee").includes("SharePoint access"));
+assert.ok(!labels("employee").some(l => l.includes("evaluation")));
+assert.ok(labels("manager").includes("Team leave approvals \u2192"));
+assert.ok(!labels("manager").some(l => /evaluation|metrics/i.test(l)));
+assert.ok(labels("hr_admin").includes("Run evaluation"));
+assert.ok(labels("hr_admin").includes("Unanswered queue \u2192"));
+assert.ok(labels("legal_admin").includes("NDA policy"));
+assert.ok(labels("it_admin").includes("Integration health"));
+for (const role of Object.keys(ROLE_PERSONALIZATION)) {
+  for (const chip of ROLE_PERSONALIZATION[role].chips) {
+    assert.ok(chip.query || chip.tab || chip.action, role + " " + chip.label);
+    if (chip.tab === "admin") assert.ok(role.endsWith("_admin"));
+  }
+}
+// History isolation: Priya's chat never loads for Rahul, and back.
+currentUser = priya;
+currentChatHistory = [{ cls: "user", text: "my secret question" }];
+saveChatHistory();
+assert.strictEqual(loadChatHistory(rahul).length, 0);
+assert.strictEqual(loadChatHistory(priya)[0].text, "my secret question");
+// Cap at 50 newest.
+currentChatHistory = Array.from({ length: 60 },
+  (_, i) => ({ cls: "user", text: "m" + i }));
+saveChatHistory();
+const capped = loadChatHistory(priya);
+assert.strictEqual(capped.length, 50);
+assert.strictEqual(capped[0].text, "m10");
+// Corrupt stored history loads as empty, not a crash.
+store[chatHistoryKey(rahul)] = "not json";
+assert.deepStrictEqual(loadChatHistory(rahul), []);
+// Restored badges are rebuilt escaped, never raw stored HTML.
+const html = badgesHtml({ department: "<script>x</script>",
+  status: "ok", confidence: 0.9, pii_detected: ["email"] });
+assert.ok(!html.includes("<script>"));
+assert.ok(html.includes("&lt;script&gt;"));
+console.log("PERSONALIZATION_OK");
+"""
+    script = tmp_path / "personalization.js"
+    script.write_text(harness)
+    result = subprocess.run(
+        ["node", str(script)], capture_output=True, text=True, timeout=30
+    )
+    assert result.returncode == 0, result.stderr
+    assert "PERSONALIZATION_OK" in result.stdout
