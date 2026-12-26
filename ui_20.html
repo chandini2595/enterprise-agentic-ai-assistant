@@ -9,8 +9,9 @@
     1. Page loads -> check localStorage for a session token.
     2. No token -> show login screen.
     3. Valid token -> show chat; user's name + role come from /me.
-    4. Workspace tabs use URL hashes (#assistant, #automation, #admin);
-       Admin is rendered only for admin roles and remains API-gated.
+    4. Workspace tabs use URL hashes (#assistant, #automation, #admin,
+       #tracing); Admin and Tracing are rendered only for admin roles
+       and remain API-gated.
     5. 401 on a user-initiated API call -> drop token, show login.
        Background admin refreshes never bounce to login; they show a
        "couldn't load, retry" note instead (a transient failure right
@@ -214,6 +215,17 @@
     .nav a:hover { background: rgba(255,255,255,.08); color: #fff; }
     .nav a.active { background: rgba(34,211,238,.14); color: #fff; box-shadow: inset 2px 0 0 var(--cyan-400); }
     .nav a svg { width: 17px; height: 17px; flex: none; opacity: .9; }
+    .nav-badge {
+      margin-left: auto;
+      padding: 2px 7px;
+      border: 1px solid rgba(103,232,249,.45);
+      border-radius: 999px;
+      background: rgba(34,211,238,.14);
+      color: var(--cyan-300);
+      font-size: 9.5px; font-weight: 800;
+      letter-spacing: .04em; text-transform: uppercase;
+      white-space: nowrap;
+    }
     .sidebar-spacer { flex: 1; }
     .guardrail-note {
       margin: 0 2px 14px;
@@ -700,6 +712,175 @@
     #adminError { color: var(--red-700); font-weight: 600; }
 
     /* ----------------------------------------------------------------
+       Tracing tab (admin-only LangSmith feature view)
+    ---------------------------------------------------------------- */
+    .tracing-layout {
+      max-width: 980px;
+      margin: 0 auto;
+      display: grid;
+      gap: 20px;
+    }
+    .tracing-hero {
+      overflow: hidden;
+      color: #fff;
+      border-color: rgba(103,232,249,.35);
+      background:
+        radial-gradient(520px 280px at 100% 0%, rgba(245,158,11,.20), transparent 62%),
+        radial-gradient(620px 340px at 0% 0%, rgba(34,211,238,.22), transparent 64%),
+        linear-gradient(135deg, var(--navy-900), var(--navy-950) 72%);
+    }
+    .tracing-hero .card-body { padding: 26px; }
+    .tracing-hero-top {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 18px;
+    }
+    .tracing-eyebrow {
+      display: inline-flex; align-items: center; gap: 8px;
+      color: var(--cyan-300);
+      font-size: 11px; font-weight: 800;
+      letter-spacing: .09em; text-transform: uppercase;
+    }
+    .tracing-eyebrow svg { width: 18px; height: 18px; }
+    .tracing-hero h2 {
+      margin-top: 8px;
+      font-size: 26px; line-height: 1.15; letter-spacing: -.02em;
+    }
+    .tracing-hero-copy {
+      max-width: 680px;
+      margin-top: 9px;
+      color: var(--slate-300);
+      font-size: 14px; line-height: 1.65;
+    }
+    .tracing-state-pill {
+      flex: none;
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 7px 12px;
+      border: 1px solid rgba(148,163,184,.45);
+      border-radius: 999px;
+      background: rgba(255,255,255,.08);
+      color: #fff;
+      font-size: 12px; font-weight: 800;
+      white-space: nowrap;
+    }
+    .tracing-state-pill::before {
+      content: "";
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--slate-400);
+    }
+    .tracing-state-pill.enabled::before {
+      background: #34d399;
+      box-shadow: 0 0 0 3px rgba(52,211,153,.18);
+    }
+    .tracing-state-pill.disabled::before { background: var(--amber-500); }
+    .tracing-state-pill.error::before { background: #f87171; }
+    .tracing-detail-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 22px;
+    }
+    .tracing-detail {
+      min-width: 0;
+      padding: 13px 14px;
+      border: 1px solid rgba(148,163,184,.28);
+      border-radius: 12px;
+      background: rgba(255,255,255,.06);
+    }
+    .tracing-detail-label {
+      color: #7dd3fc;
+      font-size: 10.5px; font-weight: 800;
+      letter-spacing: .07em; text-transform: uppercase;
+    }
+    .tracing-detail-value {
+      margin-top: 5px;
+      color: #fff;
+      font-size: 13px; font-weight: 650; line-height: 1.45;
+      overflow-wrap: anywhere;
+    }
+    .tracing-actions {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+      margin-top: 22px;
+    }
+    .tracing-open-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+      padding: 13px 20px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, var(--indigo-600), var(--violet-600));
+      color: #fff;
+      box-shadow: 0 14px 28px -14px rgba(124,58,237,.9);
+      font-size: 14.5px; font-weight: 800;
+      text-decoration: none;
+      transition: filter .15s, transform .15s;
+    }
+    .tracing-open-btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+    .tracing-refresh-btn {
+      padding: 12px 16px;
+      border: 1px solid rgba(148,163,184,.5);
+      border-radius: 11px;
+      background: rgba(255,255,255,.07);
+      color: #fff;
+      font-size: 13px; font-weight: 750;
+      cursor: pointer;
+    }
+    .tracing-refresh-btn:hover { background: rgba(255,255,255,.13); }
+    .tracing-setup-hint, .tracing-tab-error {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 12.5px; line-height: 1.6;
+    }
+    .tracing-setup-hint {
+      border: 1px solid rgba(245,158,11,.45);
+      background: rgba(245,158,11,.12);
+      color: #fde68a;
+    }
+    .tracing-tab-error {
+      border: 1px solid rgba(248,113,113,.45);
+      background: rgba(248,113,113,.12);
+      color: #fecaca;
+    }
+    .tracing-guide-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 16px;
+    }
+    .tracing-guide-item {
+      padding: 15px;
+      border: 1px solid var(--slate-200);
+      border-radius: 13px;
+      background: #fbfcff;
+    }
+    .tracing-guide-item h3 {
+      color: var(--slate-900);
+      font-size: 13.5px; font-weight: 800;
+    }
+    .tracing-guide-item p {
+      margin-top: 6px;
+      color: var(--slate-500);
+      font-size: 12.5px; line-height: 1.6;
+    }
+    .trace-flow {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 7px;
+      margin-top: 18px;
+      padding: 15px;
+      border: 1px solid var(--indigo-100);
+      border-radius: 13px;
+      background: var(--indigo-50);
+    }
+    .trace-flow-chip {
+      padding: 6px 10px;
+      border: 1px solid #c7d2fe;
+      border-radius: 999px;
+      background: #fff;
+      color: var(--indigo-700);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px; font-weight: 700;
+      white-space: nowrap;
+    }
+    .trace-flow-arrow { color: var(--cyan-400); font-weight: 900; }
+
+    /* ----------------------------------------------------------------
        Responsive
     ---------------------------------------------------------------- */
     @media (max-width: 1120px) {
@@ -726,11 +907,19 @@
       .nav-label { display: none; }
       .nav a {
         flex: 1;
+        min-width: 0;
         justify-content: center;
-        padding: 8px 6px;
-        font-size: 12.5px;
+        gap: 5px;
+        padding: 8px 3px;
+        font-size: 11.5px;
       }
+      .nav a svg { width: 14px; height: 14px; }
       .nav a.active { box-shadow: inset 0 -2px 0 var(--cyan-400); }
+      .nav-badge { display: none; }
+      .tracing-hero .card-body { padding: 20px; }
+      .tracing-hero-top { flex-direction: column; }
+      .tracing-detail-grid, .tracing-guide-grid { grid-template-columns: minmax(0, 1fr); }
+      .tracing-open-btn, .tracing-refresh-btn { width: 100%; }
       .user-card { padding: 6px 8px 6px 6px; }
       .user-meta { display: none; }
       .content { padding: 18px 14px 24px; }
@@ -854,6 +1043,12 @@
            aria-selected="false" aria-controls="tabAdmin" data-tab="admin">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
           Admin
+        </a>
+        <a href="#tracing" class="admin-only" id="navTracing" role="tab"
+           aria-selected="false" aria-controls="tabTracing" data-tab="tracing">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>
+          Tracing
+          <span class="nav-badge">LangSmith</span>
         </a>
       </nav>
 
@@ -1028,6 +1223,102 @@
           </section>
         </div>
       </div>
+
+      <div class="tab-panel" id="tabTracing" role="tabpanel"
+           aria-labelledby="navTracing" data-tab-panel="tracing" hidden>
+        <div class="tracing-layout">
+          <section class="card admin-only tracing-hero" aria-label="Agent tracing with LangSmith">
+            <div class="card-body">
+              <div class="tracing-hero-top">
+                <div>
+                  <div class="tracing-eyebrow">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>
+                    Observability
+                  </div>
+                  <h2>Agent Tracing — LangSmith</h2>
+                  <p class="tracing-hero-copy">
+                    Inspect every governed request as a run tree: guardrails,
+                    routing, RBAC, specialist agents, structured tools, latency,
+                    and the exact state passed between LangGraph nodes.
+                  </p>
+                </div>
+                <div class="tracing-state-pill" id="tracingTabStatus">Checking…</div>
+              </div>
+
+              <div class="tracing-detail-grid" aria-label="Tracing status details">
+                <div class="tracing-detail">
+                  <div class="tracing-detail-label">Project</div>
+                  <div class="tracing-detail-value" id="tracingProject">—</div>
+                </div>
+                <div class="tracing-detail">
+                  <div class="tracing-detail-label">Endpoint</div>
+                  <div class="tracing-detail-value" id="tracingEndpoint">—</div>
+                </div>
+                <div class="tracing-detail">
+                  <div class="tracing-detail-label">Last flush</div>
+                  <div class="tracing-detail-value" id="tracingFlush">—</div>
+                </div>
+              </div>
+
+              <div class="tracing-actions">
+                <a class="tracing-open-btn" id="openLangSmithTraces"
+                   href="https://aws.smith.langchain.com/" target="_blank" rel="noopener">
+                  Open LangSmith traces ↗
+                </a>
+                <button type="button" class="tracing-refresh-btn" id="tracingRefresh">
+                  Refresh status
+                </button>
+              </div>
+              <div class="tracing-setup-hint" id="tracingSetupHint" hidden>
+                Tracing is disabled. Set <b>LANGSMITH_TRACING=true</b> and
+                <b>LANGSMITH_API_KEY</b> in the deployment environment, then redeploy.
+                You can still open LangSmith to prepare the project.
+              </div>
+              <div class="tracing-tab-error" id="tracingTabError" hidden></div>
+            </div>
+          </section>
+
+          <section class="card admin-only" aria-label="What you can inspect in traces">
+            <div class="card-head">
+              <div>
+                <h2>What you can inspect</h2>
+                <div class="card-sub">Open a run, select any node, then compare its Input and Output tabs</div>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="tracing-guide-grid">
+                <div class="tracing-guide-item">
+                  <h3>Per-node input / output state</h3>
+                  <p>See the evolving LangGraph state at every step: masked query, detected PII, department, confidence, answer, status, and tools used.</p>
+                </div>
+                <div class="tracing-guide-item">
+                  <h3>Tool spans</h3>
+                  <p>Inspect structured tool calls such as policy lookup and leave-balance checks, with PII-redacted inputs and their returned results.</p>
+                </div>
+                <div class="tracing-guide-item">
+                  <h3>Latency</h3>
+                  <p>Compare total request time with each node and tool span to find slow guardrails, routing decisions, agents, or integrations.</p>
+                </div>
+                <div class="tracing-guide-item">
+                  <h3>Tags &amp; metadata</h3>
+                  <p>Filter runs by LangGraph, application, and requester role to audit behavior without exposing employee identity in trace metadata.</p>
+                </div>
+              </div>
+
+              <div class="trace-flow" aria-label="Traced LangGraph node flow">
+                <span class="trace-flow-chip">pii_guard</span><span class="trace-flow-arrow">→</span>
+                <span class="trace-flow-chip">cross_employee_guard</span><span class="trace-flow-arrow">→</span>
+                <span class="trace-flow-chip">classify_intent</span><span class="trace-flow-arrow">→</span>
+                <span class="trace-flow-chip">rbac_check</span><span class="trace-flow-arrow">→</span>
+                <span class="trace-flow-chip">specialist agent</span><span class="trace-flow-arrow">→</span>
+                <span class="trace-flow-chip">tools</span><span class="trace-flow-arrow">→</span>
+                <span class="trace-flow-chip">analytics_log</span>
+              </div>
+              <div class="hint">Admin only. Tool inputs are PII-redacted; review raw trace inputs under your HR/Legal data-handling policy.</div>
+            </div>
+          </section>
+        </div>
+      </div>
     </main>
   </div>
 
@@ -1093,6 +1384,10 @@
       title: "Admin",
       subtitle: "Adoption analytics · unanswered follow-up · agent performance · tracing",
     },
+    tracing: {
+      title: "Tracing",
+      subtitle: "LangSmith run trees · node state · tool spans · latency",
+    },
   };
   let activeTab = "assistant";
 
@@ -1103,7 +1398,7 @@
 
   function activateTab(tab, options = {}) {
     if (!Object.prototype.hasOwnProperty.call(TAB_COPY, tab)) tab = "assistant";
-    if (tab === "admin" && !isAdmin()) tab = "assistant";
+    if ((tab === "admin" || tab === "tracing") && !isAdmin()) tab = "assistant";
     activeTab = tab;
 
     document.querySelectorAll("[data-tab-panel]").forEach(panel => {
@@ -1127,6 +1422,9 @@
     if (tab === "admin" && isAdmin()) {
       refreshAnalytics();
       refreshAdmin();
+    }
+    if (tab === "tracing" && isAdmin()) {
+      refreshTracing();
     }
     if (tab === "assistant" && options.focusQuery) {
       document.getElementById("query").focus();
@@ -1156,8 +1454,8 @@
     document.getElementById("userRole").textContent = user.role;
     document.getElementById("userInitials").textContent =
       (user.name || "?").split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase();
-    // Monitoring/evaluation/unanswered data is admin-only: employees
-    // and managers never see the Admin tab. The API also returns 403.
+    // Monitoring/evaluation/unanswered/tracing data is admin-only:
+    // employees and managers never see Admin or Tracing. API: 403.
     document.querySelectorAll(".admin-only").forEach(el => {
       el.style.display = isAdmin()
         ? (el.classList.contains("chip")
@@ -1170,7 +1468,7 @@
       replace: true,
       focusQuery: true,
     });
-    if (isAdmin() && activeTab !== "admin") {
+    if (isAdmin() && activeTab !== "admin" && activeTab !== "tracing") {
       refreshAnalytics();
       refreshAdmin();
     }
@@ -1512,7 +1810,66 @@
     } catch (err) { showAdminError(true); }
   }
 
+  function safeTracingUrl(url) {
+    try {
+      const parsed = new URL(url || "https://aws.smith.langchain.com/");
+      return (parsed.protocol === "https:" || parsed.protocol === "http:")
+        ? parsed.href
+        : "https://aws.smith.langchain.com/";
+    } catch {
+      return "https://aws.smith.langchain.com/";
+    }
+  }
+
+  function renderTracingTab(t) {
+    const statusEl = document.getElementById("tracingTabStatus");
+    if (!statusEl) return;
+    const enabled = !!(t && t.enabled);
+    statusEl.className = "tracing-state-pill " + (enabled ? "enabled" : "disabled");
+    statusEl.textContent = enabled ? "Enabled" : "Disabled";
+    document.getElementById("tracingProject").textContent =
+      (t && t.project) || "enterprise-agentic-ai-assistant";
+    document.getElementById("tracingEndpoint").textContent =
+      (t && t.endpoint_host) || "—";
+    document.getElementById("tracingFlush").textContent =
+      t && t.last_flush_status
+        ? t.last_flush_status +
+          (t.last_flush_at
+            ? ` at ${new Date(t.last_flush_at).toLocaleTimeString()}`
+            : "") +
+          (t.last_flush_error ? ` (${t.last_flush_error})` : "")
+        : (enabled ? "No flush yet" : "—");
+    document.getElementById("tracingSetupHint").hidden = enabled;
+    const errorEl = document.getElementById("tracingTabError");
+    errorEl.hidden = true;
+    errorEl.textContent = "";
+    document.getElementById("openLangSmithTraces").href =
+      safeTracingUrl(t && t.url);
+  }
+
+  async function refreshTracing() {
+    if (!isAdmin()) return;
+    try {
+      const resp = await apiFetch("/admin/tracing", { background: true });
+      if (!resp.ok) throw new Error("tracing-status-unavailable");
+      renderTracing(await resp.json());
+    } catch (err) {
+      const statusEl = document.getElementById("tracingTabStatus");
+      statusEl.className = "tracing-state-pill error";
+      statusEl.textContent = "Unavailable";
+      document.getElementById("tracingSetupHint").hidden = true;
+      const errorEl = document.getElementById("tracingTabError");
+      errorEl.textContent =
+        "Couldn't load tracing status. Your session is still active — " +
+        "use Refresh status to retry, or open LangSmith directly.";
+      errorEl.hidden = false;
+      document.getElementById("openLangSmithTraces").href =
+        "https://aws.smith.langchain.com/";
+    }
+  }
+
   function renderTracing(t) {
+    renderTracingTab(t);
     const el = document.getElementById("tracingStatus");
     el.innerHTML = "";
     const line = document.createElement("span");
@@ -1549,6 +1906,9 @@
       refreshAnalytics();
       refreshAdmin();
     });
+
+  document.getElementById("tracingRefresh")
+    .addEventListener("click", refreshTracing);
 
   // ---------- boot ----------
   async function boot() {

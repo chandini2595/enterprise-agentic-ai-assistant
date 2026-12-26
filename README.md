@@ -80,8 +80,8 @@ every answer carries an auditable **trace** of how it was produced.
 - **Adoption analytics** — requests, denials, and estimated minutes saved
   (estimate: ~10 minutes per auto-answered request)
 - **FastAPI + tabbed UI** — one process serves the API, Swagger docs, and the
-  single-file UI with Assistant, Automation, and admin-only Admin tabs
-  (`#assistant`, `#automation`, `#admin`)
+  single-file UI with Assistant, Automation, and admin-only Admin and
+  Tracing tabs (`#assistant`, `#automation`, `#admin`, `#tracing`)
 
 ## Demo scenarios
 
@@ -176,10 +176,13 @@ Setup (free Developer plan, 5,000 traces/month):
    (the default). Locally, export the same variables in your shell.
 4. Redeploy (Vercel) or restart (local), ask the assistant a question,
    and open the project in LangSmith — traces appear within seconds.
-5. Verify in-app: log in as an admin and open the Admin tab; it shows
-   “Agent tracing: LangSmith enabled — project …” with a link
-   (backed by admin-only `GET /admin/tracing`, which reports
-   enabled/project/endpoint-host but never the key).
+5. Verify in-app: log in as an admin and open the **Tracing** tab; it
+   shows the LangSmith enabled/project/endpoint/last-flush status, a
+   prominent **Open LangSmith traces** button, and a guide to inspecting
+   per-node input/output state, tool spans, latency, and tags (backed by
+   admin-only `GET /admin/tracing`, which reports
+   enabled/project/endpoint-host but never the key). The Admin tab keeps
+   a compact tracing status line as well.
 
 Troubleshooting — “enabled but Waiting for traces…”:
 
@@ -188,13 +191,13 @@ Troubleshooting — “enabled but Waiting for traces…”:
   `aws.smith.langchain.com`), also set
   `LANGSMITH_ENDPOINT=https://aws.api.smith.langchain.com` (EU:
   `https://eu.api.smith.langchain.com`). The app mirrors it to the
-  legacy `LANGCHAIN_ENDPOINT`; the Admin tab shows the endpoint
+  legacy `LANGCHAIN_ENDPOINT`; the Tracing tab shows the endpoint
   host in use.
 - **Serverless flush:** the SDK uploads from a background queue, and
   Vercel can freeze the function once the response returns, stranding
   queued traces. `run_graph` therefore flushes synchronously after
-  every request (bounded to 5s, never fails the request); the Admin
-  panel / `GET /admin/tracing` reports `last_flush_status`
+  every request (bounded to 5s, never fails the request); the Tracing
+  tab / `GET /admin/tracing` reports `last_flush_status`
   (`ok` / `error` / `timeout`) so delivery is verifiable live.
 - **Don't set `LANGSMITH_AGENT_ID` / `LANGSMITH_AGENT_ENVIRONMENT`**
   alongside `LANGSMITH_PROJECT`: in langsmith 0.18.x an agent address
@@ -232,7 +235,7 @@ visible so the trace tree is useful in a walkthrough.
 | `llm_client_5.py` | LLM wrapper (mock + OpenAI) |
 | `analytics_9.py` | Adoption metrics, agent performance, unanswered queue |
 | `tracing_35.py` | LangSmith agent tracing: env gating, status, input redaction |
-| `ui_20.html` | Enterprise SaaS-style UI (single file, no CDNs): sidebar tabs for Assistant (chat + trace timeline), Automation (opportunity form), and admin-only Admin (analytics, evaluation/metrics actions, unanswered queue, agent performance, tracing) |
+| `ui_20.html` | Enterprise SaaS-style UI (single file, no CDNs): sidebar tabs for Assistant (chat + trace timeline), Automation (opportunity form), admin-only Admin (analytics, evaluation/metrics actions, unanswered queue, agent performance), and admin-only Tracing (LangSmith status, open-traces button, node/tool inspection guide) |
 
 ## Run locally
 
