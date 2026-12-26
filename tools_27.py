@@ -13,6 +13,18 @@ knowledge base. It is deliberately NOT a RAG/vector-search system.
 """
 
 from analytics_9 import summary as analytics_summary
+from tracing_35 import redact_tool_inputs
+
+try:
+    # Optional: langsmith ships as a langchain-core dependency, but the
+    # app must run without it. @traceable is a no-op unless LangSmith
+    # tracing env vars are set (see tracing_35.py).
+    from langsmith import traceable as _traceable
+except Exception:  # pragma: no cover - langsmith absent
+    def _traceable(*dargs, **dkwargs):
+        def wrap(fn):
+            return fn
+        return wrap
 from approvals_23 import create_approval
 from knowledge_base_2 import search_kb
 from workday_connector_6 import get_leave_balance as _workday_leave_balance
@@ -275,4 +287,11 @@ def execute_tool(name: str, **kwargs):
                 f"got {type(value).__name__}"
             )
 
-    return tool["handler"](**kwargs)
+    # One LangSmith span per tool call (no-op when tracing disabled);
+    # inputs are redacted so spans never carry raw user records/text.
+    handler = _traceable(
+        name=f"tool:{name}",
+        run_type="tool",
+        process_inputs=redact_tool_inputs,
+    )(tool["handler"])
+    return handler(**kwargs)

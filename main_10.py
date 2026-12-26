@@ -35,6 +35,7 @@ from rbac_4 import is_admin
 from auth_21 import login, logout, get_user_from_token
 from approvals_23 import list_approvals, decide
 from tools_27 import list_tools, execute_tool, ToolError
+from tracing_35 import configure_tracing
 
 app = FastAPI(
     title="Enterprise Agentic AI Assistant",
@@ -287,3 +288,13 @@ def admin_resolve_unanswered(
     if entry is None:
         raise HTTPException(status_code=404, detail="Entry not found")
     return {"resolved": entry, "unanswered_count": len(unanswered())}
+
+
+@app.get("/admin/tracing")
+def admin_tracing(user: dict = Depends(require_admin)):
+    """LangSmith agent-tracing status (admin only).
+
+    Returns enabled/project/endpoint-host/key-configured - never the
+    API key itself. Setup: see tracing_35.py / README.
+    """
+    return configure_tracing()

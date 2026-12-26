@@ -442,6 +442,8 @@
           <div id="unansweredQueue"></div>
           <h3>Agent performance</h3>
           <div id="agentPerformance"></div>
+          <h3>Agent tracing</h3>
+          <div id="tracingStatus" class="hint">Checking LangSmith tracing…</div>
           <button type="button" class="admin-refresh" id="adminRefresh" style="margin-top:10px;">Refresh admin view</button>
           <div class="hint" id="adminError" style="display:none; color:#b91c1c;"></div>
           <div class="hint">Admin only. Queries shown PII-masked.</div>
@@ -721,10 +723,12 @@
   async function refreshAdmin() {
     if (!isAdmin()) return;
     try {
-      const [overviewR, queueR] = await Promise.all([
+      const [overviewR, queueR, tracingR] = await Promise.all([
         apiFetch("/admin/overview", { background: true }),
         apiFetch("/admin/unanswered", { background: true }),
+        apiFetch("/admin/tracing", { background: true }),
       ]);
+      renderTracing(await tracingR.json());
       showAdminError(false);
       const overview = await overviewR.json();
       const queue = (await queueR.json()).unanswered || [];
@@ -803,6 +807,29 @@
         perfEl.appendChild(row);
       });
     } catch (err) { showAdminError(true); }
+  }
+
+  function renderTracing(t) {
+    const el = document.getElementById("tracingStatus");
+    el.innerHTML = "";
+    const line = document.createElement("span");
+    if (t && t.enabled) {
+      line.textContent =
+        `Agent tracing: LangSmith enabled — project ${t.project}. `;
+      el.appendChild(line);
+      const a = document.createElement("a");
+      a.href = t.url || "https://smith.langchain.com/";
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.textContent = "View traces in LangSmith";
+      el.appendChild(a);
+    } else {
+      line.textContent =
+        "Agent tracing: LangSmith disabled. To enable, set " +
+        "LANGSMITH_TRACING=true and LANGSMITH_API_KEY in Vercel env " +
+        "vars and redeploy (see README).";
+      el.appendChild(line);
+    }
   }
 
   document.getElementById("adminRefresh")

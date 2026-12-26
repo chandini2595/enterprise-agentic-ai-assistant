@@ -27,7 +27,7 @@ every answer carries an auditable **trace** of how it was produced.
 | **Identify opportunity** | Automation agent + `POST /opportunities` score a process (volume, minutes, error rate, systems) into hours saved, a 0–100 priority score, and a recommendation band |
 | **Design** | LangGraph `StateGraph` orchestrator + specialist agent nodes with structured tool schemas; human-in-the-loop controls designed in, not bolted on |
 | **Integrate** | Connectors for Workday (HR data), ServiceNow (tickets/approvals), SharePoint (documents/access), with `GET /integrations` health checks |
-| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 163-test pytest suite |
+| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 178-test pytest suite |
 | **Deploy** | FastAPI service + chat UI, deployed on Vercel; Docker image included |
 | **Monitor** | Admin-only monitoring: adoption analytics, per-agent performance, and an unanswered-request queue so admins can follow up with people who got no answer |
 | **Responsible AI** | PII masking before the LLM, RBAC by role, cross-employee data guard, least-privilege connectors, human approval for writes, full answer trace |
@@ -154,13 +154,40 @@ checkpoints would accumulate per request on serverless. For multi-turn
 conversations, compile with a checkpointer (MemorySaver locally, Postgres
 in production) and pass a `thread_id` per conversation.
 
-**LangSmith tracing (optional):** set `LANGSMITH_TRACING=true` and
-`LANGSMITH_API_KEY` in the environment (e.g. Vercel project env vars) and
-LangGraph sends each run's node tree, latency, and metadata to LangSmith
-automatically. No key is required to run the app or tests, and none is
-committed. PII is masked in the first graph node; as with any HR/Legal
-system, review what state fields an external tracer receives before
-enabling it in production.
+### Agent tracing with LangSmith
+
+Every request can emit one LangSmith run tree — graph nodes
+(`pii_guard` → … → specialist agent → `analytics_log`), one span per
+structured tool call, latency, and role metadata — so agent behavior
+is inspectable outside the app, not just in the built-in trace panel.
+Tracing is **env-gated and off by default**; no key is required to run
+the app or the tests, and no key is ever committed.
+
+Setup (free Developer plan, 5,000 traces/month):
+
+1. Create a free account at <https://smith.langchain.com/>.
+2. In LangSmith: **Settings → API Keys → Create API Key**.
+3. Set environment variables where the app runs — on Vercel:
+   **Project → Settings → Environment Variables**:
+   `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY=<your key>`, and
+   optionally `LANGSMITH_PROJECT=enterprise-agentic-ai-assistant`
+   (the default). Locally, export the same variables in your shell.
+4. Redeploy (Vercel) or restart (local), ask the assistant a question,
+   and open the project in LangSmith — traces appear within seconds.
+5. Verify in-app: log in as an admin; the Admin panel shows
+   “Agent tracing: LangSmith enabled — project …” with a link
+   (backed by admin-only `GET /admin/tracing`, which reports
+   enabled/project/endpoint-host but never the key).
+
+Privacy: PII is masked in the first graph node, tool-span inputs are
+redacted (user records collapse to role, text is masked), and trace
+metadata carries role only — no employee ID or name. The raw `query`
+is still in the initial graph state (the guard needs it to detect
+PII), so for HR/Legal production data, apply your external-processor
+review and consider `LANGSMITH_HIDE_INPUTS=true` (and/or
+`LANGSMITH_HIDE_OUTPUTS=true`): traces then keep structure, latency,
+and metadata without message content. The demo default leaves inputs
+visible so the trace tree is useful in a walkthrough.
 
 | Module | Role |
 |---|---|
@@ -179,6 +206,7 @@ enabling it in production.
 | `auth_21.py` | Login + stateless HMAC-signed session tokens (serverless-safe) |
 | `llm_client_5.py` | LLM wrapper (mock + OpenAI) |
 | `analytics_9.py` | Adoption metrics, agent performance, unanswered queue |
+| `tracing_35.py` | LangSmith agent tracing: env gating, status, input redaction |
 | `ui_20.html` | Chat UI: chips, trace panel, opportunity form, admin panel |
 
 ## Run locally
@@ -194,7 +222,7 @@ against mock connectors and a mock LLM by default.
 ## Run tests and evaluation
 
 ```bash
-pytest -q        # 163 tests
+pytest -q        # 178 tests
 ```
 
 Or, once logged in as an admin, open `GET /eval` for the golden-case harness result.

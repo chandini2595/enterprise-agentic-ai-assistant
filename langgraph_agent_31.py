@@ -23,16 +23,14 @@ owns orchestration, state, and conditional routing. Every node appends
 a step to ``state["trace"]`` (including its graph node name), which the
 UI renders as the "How it answered" panel.
 
-LangSmith (optional): set ``LANGSMITH_TRACING=true`` and
-``LANGSMITH_API_KEY`` (or the legacy ``LANGCHAIN_TRACING_V2=true`` /
-``LANGCHAIN_API_KEY``) in the environment - e.g. Vercel project env
-vars - and LangGraph sends a trace tree (nodes, latency, metadata) to
-LangSmith automatically. No key is hardcoded and the app and tests run
-identically without one; PII is masked in the first node, before any
-downstream node (or external tracer payload built from state) sees the
-query. Note the raw ``query`` field stays in state for the API
-response, so enable external tracing only with the same data-handling
-review you would apply to any HR/Legal system.
+LangSmith tracing (optional, env-gated): see tracing_35.py for setup.
+Set ``LANGSMITH_TRACING=true`` and ``LANGSMITH_API_KEY`` (e.g. Vercel
+project env vars) and each request emits one LangSmith run tree -
+graph nodes, tool spans, latency, role metadata. No key is hardcoded
+and the app and tests run identically without one. PII is masked in
+the first node and tool-span inputs are redacted, but the raw
+``query`` field is in the initial state, so review data handling
+(and ``LANGSMITH_HIDE_INPUTS``) before enabling for HR/Legal data.
 
 Checkpointer: the graph is compiled WITHOUT a checkpointer on
 purpose. The API is stateless per request (sessions live in
@@ -44,7 +42,6 @@ serverless. For multi-turn conversations, compile with
 """
 
 import operator
-import os
 import time
 from typing import Annotated, Optional, TypedDict
 
@@ -63,6 +60,7 @@ from personal_data_guard_24 import is_cross_employee_query
 from pii_filter_3 import mask_pii
 from rbac_4 import AccessDenied, enforce_access
 from router_agent_8 import classify_with_confidence
+from tracing_35 import configure_tracing, langsmith_enabled  # noqa: F401  (re-exported)
 
 
 class AgentState(TypedDict, total=False):
@@ -352,15 +350,6 @@ def graph_mermaid() -> str:
         return ""
 
 
-def langsmith_enabled() -> bool:
-    """True when LangSmith tracing env vars are configured."""
-    return bool(
-        os.getenv("LANGSMITH_API_KEY") or os.getenv("LANGCHAIN_API_KEY")
-    ) and (
-        os.getenv("LANGSMITH_TRACING", "").lower() == "true"
-        or os.getenv("LANGCHAIN_TRACING_V2", "").lower() == "true"
-    )
-
 
 def run_graph(query: str, user: dict) -> dict:
     """Run one request through the graph; same result dict as route()."""
@@ -379,12 +368,17 @@ def run_graph(query: str, user: dict) -> dict:
         "trace": [],
         "started_at": started,
     }
+    # Normalize LangSmith env (default project, legacy LANGCHAIN_*
+    # mirroring) so langchain-core picks it up; no-op when disabled.
+    configure_tracing()
     # run_name/tags/metadata label the trace in LangSmith when enabled;
-    # harmless no-ops when it is not.
+    # harmless no-ops when it is not. Metadata carries role only - no
+    # employee_id or name - so traces stay free of personal identifiers.
+    role = user.get("role", "employee")
     config = {
-        "run_name": "enterprise-agentic-assistant",
-        "tags": ["langgraph", "enterprise-assistant"],
-        "metadata": {"role": user.get("role", "employee")},
+        "run_name": "enterprise-agent-request",
+        "tags": ["langgraph", "enterprise-assistant", f"role:{role}"],
+        "metadata": {"role": role, "app_version": "1.0.0"},
     }
     final = _GRAPH.invoke(initial, config=config)
     return {
