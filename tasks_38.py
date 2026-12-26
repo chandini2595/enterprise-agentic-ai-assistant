@@ -8,6 +8,7 @@ It reads the existing stores and normalizes their pending work:
 
 - mock Workday leave requests awaiting the assigned manager / HR admin
 - IT access-approval tickets awaiting an IT admin
+- generic universal requests routed to the caller's admin role
 - unresolved unanswered-request follow-ups for admins
 
 Employees receive an empty task list and do not see the tab. Managers
@@ -26,6 +27,7 @@ from datetime import date, datetime, timezone
 from analytics_9 import unanswered
 from approvals_23 import list_approvals
 from rbac_4 import is_admin
+from requests_40 import list_pending_generic_requests
 from workday_connector_6 import list_leave_requests_for
 
 
@@ -150,6 +152,54 @@ def _access_tasks(user: dict) -> list[dict]:
     return tasks
 
 
+def _generic_request_tasks(user: dict) -> list[dict]:
+    tasks = []
+    for req in list_pending_generic_requests(user):
+        request_id = req.get("id")
+        tasks.append({
+            "id": f"request:{request_id}",
+            "source_id": request_id,
+            "type": "generic_request",
+            "request_type": req.get("type"),
+            "title": f"{req.get('type_label') or 'Request'}: {req.get('title')}",
+            "subtitle": (
+                f"{request_id} · routed to {req.get('routed_to')} · "
+                f"{req.get('department')}"
+            ),
+            "detail": req.get("details") or "",
+            "requester": req.get("requester"),
+            "requester_id": req.get("requester_id"),
+            "created_at": req.get("created_at"),
+            "priority": "normal",
+            "status": req.get("status") or "pending",
+            "department": req.get("department"),
+            "actions": [
+                {
+                    "action": "approve",
+                    "label": "Approve",
+                    "method": "POST",
+                    "endpoint": f"/requests/{request_id}/decide",
+                    "body": {"decision": "approve"},
+                },
+                {
+                    "action": "complete",
+                    "label": "Complete",
+                    "method": "POST",
+                    "endpoint": f"/requests/{request_id}/decide",
+                    "body": {"decision": "complete"},
+                },
+                {
+                    "action": "reject",
+                    "label": "Reject",
+                    "method": "POST",
+                    "endpoint": f"/requests/{request_id}/decide",
+                    "body": {"decision": "reject"},
+                },
+            ],
+        })
+    return tasks
+
+
 def _follow_up_tasks(user: dict) -> list[dict]:
     if not is_admin(user.get("role")):
         return []
@@ -203,7 +253,10 @@ def list_tasks(user: dict, *, today: date | None = None) -> dict:
     if not can_view_tasks(user):
         return {
             "tasks": [],
-            "counts": {"total": 0, "leave": 0, "access": 0, "follow_up": 0},
+            "counts": {
+                "total": 0, "leave": 0, "access": 0,
+                "request": 0, "follow_up": 0,
+            },
             "can_view_tasks": False,
             "generated_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -211,8 +264,9 @@ def list_tasks(user: dict, *, today: date | None = None) -> dict:
     effective_today = today or datetime.now(timezone.utc).date()
     leave = _leave_tasks(user, effective_today)
     access = _access_tasks(user)
+    generic = _generic_request_tasks(user)
     follow_up = _follow_up_tasks(user)
-    tasks = leave + access + follow_up
+    tasks = leave + access + generic + follow_up
     tasks.sort(
         key=lambda task: (
             1 if task.get("priority") == "high" else 0,
@@ -226,6 +280,7 @@ def list_tasks(user: dict, *, today: date | None = None) -> dict:
             "total": len(tasks),
             "leave": len(leave),
             "access": len(access),
+            "request": len(generic),
             "follow_up": len(follow_up),
         },
         "can_view_tasks": True,

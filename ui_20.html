@@ -9,10 +9,12 @@
     1. Page loads -> check localStorage for a session token.
     2. No token -> show login screen.
     3. Valid token -> show chat; user's name + role come from /me.
-    4. Workspace tabs use URL hashes (#assistant, #automation, #tasks,
-       #admin, #tracing); Tasks is manager/admin-only, Admin and
-       Tracing are admin-only, and all remain API-gated. The Tasks
-       badge polls /tasks every 30s and toasts when new work arrives.
+    4. Workspace tabs use URL hashes (#assistant, #requests,
+       #automation, #tasks, #admin, #tracing); Requests is for
+       everyone, Tasks is manager/admin-only, Admin and Tracing are
+       admin-only, and all remain API-gated. Badges poll /tasks and
+       /notifications every 30s and toast when new work or a request
+       decision arrives.
     5. 401 on a user-initiated API call -> drop token, show login.
        Background admin refreshes never bounce to login; they show a
        "couldn't load, retry" note instead (a transient failure right
@@ -61,7 +63,7 @@
       flex-direction: column;
       -webkit-font-smoothing: antialiased;
     }
-    button, input { font: inherit; }
+    button, input, select, textarea { font: inherit; }
     :focus-visible {
       outline: 2px solid var(--indigo-600);
       outline-offset: 2px;
@@ -800,6 +802,147 @@
     .admin-refresh:hover { filter: brightness(1.25); }
     #adminError { color: var(--red-700); font-weight: 600; }
 
+
+    /* ----------------------------------------------------------------
+       Requests tab (everyone) + notifications
+    ---------------------------------------------------------------- */
+    .topbar-actions { display: flex; align-items: center; gap: 10px; flex: none; }
+    .notification-bell {
+      position: relative; width: 40px; height: 40px; border-radius: 999px;
+      border: 1px solid var(--slate-200); background: #fff; color: var(--slate-700);
+      box-shadow: var(--shadow); cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .notification-bell:hover { color: var(--indigo-700); border-color: #c7d2fe; }
+    .notification-bell svg { width: 19px; height: 19px; }
+    .notification-badge {
+      position: absolute; top: -5px; right: -5px;
+      min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px;
+      background: linear-gradient(135deg, #f59e0b, #ef4444); color: #fff;
+      font-size: 10.5px; font-weight: 850; line-height: 20px; text-align: center;
+      box-shadow: 0 6px 14px -8px rgba(239,68,68,.9);
+    }
+    .notification-badge[hidden] { display: none !important; }
+    .requests-layout {
+      max-width: 1120px; margin: 0 auto;
+      display: grid; grid-template-columns: minmax(320px, 440px) minmax(0, 1fr);
+      gap: 20px; align-items: start;
+    }
+    .requests-hero {
+      grid-column: 1 / -1; overflow: hidden; color: #fff;
+      border-color: rgba(103,232,249,.35);
+      background:
+        radial-gradient(520px 280px at 100% 0%, rgba(245,158,11,.20), transparent 62%),
+        radial-gradient(620px 340px at 0% 0%, rgba(34,211,238,.20), transparent 64%),
+        linear-gradient(135deg, var(--navy-900), var(--navy-950) 72%);
+    }
+    .requests-hero .card-body { padding: 24px; }
+    .requests-eyebrow {
+      color: var(--cyan-300); font-size: 11px; font-weight: 800;
+      letter-spacing: .09em; text-transform: uppercase;
+    }
+    .requests-hero h2 { margin-top: 8px; font-size: 26px; line-height: 1.15; letter-spacing: -.02em; }
+    .requests-hero-copy { max-width: 760px; margin-top: 9px; color: var(--slate-300); font-size: 14px; line-height: 1.65; }
+    .request-form label {
+      display: block; margin: 14px 0 6px;
+      font-size: 11px; font-weight: 750; color: var(--slate-700);
+      text-transform: uppercase; letter-spacing: .05em;
+    }
+    .request-form label:first-child { margin-top: 0; }
+    .request-form input, .request-form select, .request-form textarea {
+      width: 100%; padding: 10px 12px;
+      border: 1px solid var(--slate-200); border-radius: 10px;
+      background: #fbfcfe; color: var(--slate-900); font-size: 13.5px;
+    }
+    .request-form textarea { min-height: 104px; resize: vertical; line-height: 1.55; }
+    .request-form input:focus, .request-form select:focus, .request-form textarea:focus {
+      border-color: var(--indigo-600);
+      box-shadow: 0 0 0 3px rgba(79,70,229,.16); outline: none;
+    }
+    .request-date-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .request-route-hint {
+      margin-top: 14px; padding: 11px 13px; border-radius: 11px;
+      border: 1px solid var(--indigo-100); background: var(--indigo-50);
+      color: var(--slate-700); font-size: 12.5px; line-height: 1.6;
+    }
+    .request-submit-btn {
+      width: 100%; margin-top: 16px; padding: 12px; border: none;
+      border-radius: 10px; color: #fff; cursor: pointer;
+      background: linear-gradient(135deg, var(--indigo-600), var(--violet-600));
+      box-shadow: 0 8px 16px -8px rgba(79,70,229,.7);
+      font-size: 14px; font-weight: 750;
+    }
+    .request-submit-btn:hover { filter: brightness(1.08); }
+    .request-submit-btn:disabled { opacity: .6; cursor: not-allowed; }
+    .request-result, .request-error {
+      display: none; margin-top: 14px; padding: 12px 14px;
+      border-radius: 12px; font-size: 13px; line-height: 1.6;
+    }
+    .request-result:not(:empty) {
+      display: block; border: 1px solid #a7f3d0;
+      background: #ecfdf5; color: var(--green-700); font-weight: 650;
+    }
+    .request-error {
+      border: 1px solid #fecaca; background: var(--red-50);
+      color: var(--red-700); font-weight: 650;
+    }
+    .my-requests-list, .notifications-list { display: grid; gap: 12px; }
+    .my-request-card, .notification-card {
+      border: 1px solid var(--slate-200); border-left: 4px solid var(--slate-400);
+      border-radius: 14px; background: #fff; padding: 15px 16px;
+      box-shadow: 0 1px 2px rgba(15,23,42,.04);
+      color: var(--slate-700); font-size: 13px; line-height: 1.55;
+    }
+    .my-request-card.status-pending { border-left-color: #f59e0b; background: #fffdf5; }
+    .my-request-card.status-approved, .my-request-card.status-resolved {
+      border-left-color: #10b981; background: #f7fefb;
+    }
+    .my-request-card.status-rejected { border-left-color: #ef4444; background: #fffafa; }
+    .notification-card.unread { border-left-color: var(--cyan-400); background: #f0fdff; }
+    .my-request-head, .notification-head {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    }
+    .my-request-title, .notification-title {
+      color: var(--slate-900); font-size: 14.5px; font-weight: 800;
+    }
+    .my-request-pills { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+    .request-type-pill, .request-status-pill {
+      padding: 3px 9px; border-radius: 999px;
+      font-size: 10px; font-weight: 850; text-transform: uppercase;
+      letter-spacing: .04em; white-space: nowrap;
+      background: var(--indigo-100); color: var(--indigo-700);
+    }
+    .request-status-pill.pending { background: var(--amber-100); color: var(--amber-700); }
+    .request-status-pill.approved, .request-status-pill.resolved {
+      background: var(--green-100); color: var(--green-700);
+    }
+    .request-status-pill.rejected { background: var(--red-100); color: var(--red-700); }
+    .my-request-detail, .notification-detail {
+      margin-top: 6px; color: var(--slate-500); overflow-wrap: anywhere;
+    }
+    .my-request-meta, .notification-meta {
+      margin-top: 8px; color: var(--slate-500); font-size: 11.5px;
+    }
+    .requests-empty {
+      border: 1px dashed var(--slate-200); border-radius: 13px;
+      padding: 16px; background: #fbfcfe; color: var(--slate-500);
+      font-size: 13px; line-height: 1.6;
+    }
+    .requests-refresh-btn {
+      border: 1px solid #c7d2fe; background: var(--indigo-50);
+      color: var(--indigo-700); border-radius: 999px;
+      padding: 6px 12px; font-size: 12px; font-weight: 750; cursor: pointer;
+    }
+    .requests-refresh-btn:hover { background: var(--indigo-100); }
+    .task-card.task-generic_request { border-left-color: var(--cyan-400); background: #f7feff; }
+    .task-pill.generic_request { background: #cffafe; color: #0e7490; }
+    .task-action-complete {
+      border: none; color: #fff;
+      background: linear-gradient(135deg, #0891b2, var(--teal-400));
+      box-shadow: 0 8px 16px -10px rgba(8,145,178,.8);
+    }
+    .task-action-complete:hover { filter: brightness(1.08); }
+
     /* ----------------------------------------------------------------
        Tasks tab (manager/admin notification inbox)
     ---------------------------------------------------------------- */
@@ -1113,6 +1256,8 @@
     ---------------------------------------------------------------- */
     @media (max-width: 1120px) {
       .admin-grid { grid-template-columns: minmax(0, 1fr); }
+      .requests-layout { grid-template-columns: minmax(0, 1fr); }
+      .requests-hero { grid-column: auto; }
       .assistant-layout { grid-template-columns: minmax(0, 1fr); }
       .chat-panel { height: 68vh; min-height: 480px; }
     }
@@ -1146,7 +1291,9 @@
         margin-left: 0; min-width: 18px; height: 18px;
         padding: 0 5px; font-size: 10px; line-height: 18px;
       }
-      .tasks-hero .card-body { padding: 20px; }
+      .tasks-hero .card-body, .requests-hero .card-body { padding: 20px; }
+      .request-date-grid { grid-template-columns: minmax(0, 1fr); }
+      .topbar-actions { width: 100%; justify-content: space-between; }
       .tasks-hero-top { flex-direction: column; }
       .tasks-refresh-btn { margin-left: 0; }
       .task-toast { right: 16px; bottom: 16px; }
@@ -1276,6 +1423,12 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
           Automation
         </a>
+        <a href="#requests" id="navRequests" role="tab"
+           aria-selected="false" aria-controls="tabRequests" data-tab="requests">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          Requests
+          <span class="nav-count-badge" id="notificationsBadge" hidden>0</span>
+        </a>
         <a href="#tasks" class="tasks-only" id="navTasks" role="tab"
            aria-selected="false" aria-controls="tabTasks" data-tab="tasks">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.2 1.2L7 4.9"/><path d="m3.5 12 1.2 1.2L7 10.9"/><path d="m3.5 18 1.2 1.2L7 16.9"/></svg>
@@ -1318,7 +1471,14 @@
           <h1 id="pageTitle">Enterprise Agentic AI Assistant</h1>
           <div class="subtitle" id="pageSubtitle">HR · Legal · IT · Automation — governed multi-agent workflow</div>
         </div>
-        <div class="status-pill"><span class="dot"></span>LangGraph · Guardrails on</div>
+        <div class="topbar-actions">
+          <button type="button" class="notification-bell" id="notificationBell"
+                  aria-label="Open request notifications" title="Request notifications">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+            <span class="notification-badge" id="notificationBellBadge" hidden>0</span>
+          </button>
+          <div class="status-pill"><span class="dot"></span>LangGraph · Guardrails on</div>
+        </div>
       </header>
 
       <div class="tab-panel" id="tabAssistant" role="tabpanel"
@@ -1414,6 +1574,103 @@
        </div>
       </div>
 
+
+      <div class="tab-panel" id="tabRequests" role="tabpanel"
+           aria-labelledby="navRequests" data-tab-panel="requests" hidden>
+        <div class="requests-layout">
+          <section class="card requests-hero" aria-label="Universal requests">
+            <div class="card-body">
+              <div class="requests-eyebrow">For everyone</div>
+              <h2>Raise a request</h2>
+              <p class="requests-hero-copy">
+                Anyone can raise leave, IT access, HR, Legal, automation,
+                or general requests. Each type is routed to the right
+                approver, tracked under My requests, and you are notified
+                when a decision is made.
+              </p>
+            </div>
+          </section>
+
+          <section class="card" aria-label="Raise a request">
+            <div class="card-head">
+              <div>
+                <h2>New request</h2>
+                <div class="card-sub">Routed automatically by type · PII-masked on store</div>
+              </div>
+            </div>
+            <div class="card-body">
+              <form id="requestForm" class="request-form">
+                <label for="requestType">Request type</label>
+                <select id="requestType" required>
+                  <option value="leave">Leave</option>
+                  <option value="it_access">IT access</option>
+                  <option value="hr">HR help</option>
+                  <option value="legal">Legal help</option>
+                  <option value="automation">Automation idea</option>
+                  <option value="general" selected>General</option>
+                </select>
+
+                <div id="requestLeaveDates" hidden>
+                  <div class="request-date-grid">
+                    <div>
+                      <label for="requestStartDate">Start date</label>
+                      <input id="requestStartDate" type="date">
+                    </div>
+                    <div>
+                      <label for="requestEndDate">End date</label>
+                      <input id="requestEndDate" type="date">
+                    </div>
+                  </div>
+                </div>
+
+                <label for="requestTitle" id="requestTitleLabel">Title</label>
+                <input id="requestTitle" placeholder="What do you need?" autocomplete="off">
+
+                <label for="requestDetails" id="requestDetailsLabel">Details</label>
+                <textarea id="requestDetails" placeholder="Add context for the approver. Do not include passwords or sensitive personal data."></textarea>
+
+                <div class="request-route-hint" id="requestRouteHint"></div>
+                <button type="submit" class="request-submit-btn" id="requestSubmit">Submit request</button>
+                <div class="request-result" id="requestResult" aria-live="polite"></div>
+                <div class="request-error" id="requestError" style="display:none;"></div>
+              </form>
+            </div>
+          </section>
+
+          <div>
+            <section class="card" aria-label="Notifications" style="margin-bottom:20px;">
+              <div class="card-head">
+                <div>
+                  <h2>Notifications
+                    <span class="count-pill" id="notificationCount">0 unread</span>
+                  </h2>
+                  <div class="card-sub">Approval, rejection, and resolution updates</div>
+                </div>
+                <button type="button" class="requests-refresh-btn" id="notificationsRefresh">Refresh</button>
+              </div>
+              <div class="card-body">
+                <div class="notifications-list" id="notificationsList"></div>
+                <div class="hint request-error" id="notificationsError" style="display:none;"></div>
+              </div>
+            </section>
+
+            <section class="card" aria-label="My requests">
+              <div class="card-head">
+                <div>
+                  <h2>My requests</h2>
+                  <div class="card-sub">Only requests raised by you, across every type</div>
+                </div>
+                <button type="button" class="requests-refresh-btn" id="myRequestsRefresh">Refresh</button>
+              </div>
+              <div class="card-body">
+                <div class="my-requests-list" id="myRequestsList"></div>
+                <div class="hint request-error" id="myRequestsError" style="display:none;"></div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+
       <div class="tab-panel" id="tabAutomation" role="tabpanel"
            aria-labelledby="navAutomation" data-tab-panel="automation" hidden>
         <div class="automation-layout">
@@ -1464,7 +1721,7 @@
                   <div class="tasks-eyebrow">Manager / admin inbox</div>
                   <h2>Tasks needing your decision</h2>
                   <p class="tasks-hero-copy">
-                    Leave approvals, IT access approvals, and follow-ups
+                    Leave approvals, IT access approvals, routed requests, and follow-ups
                     appear here automatically. The sidebar badge and toast
                     notify you when new work arrives.
                   </p>
@@ -1475,6 +1732,7 @@
                 <button type="button" class="task-filter active" data-task-filter="all">All <span id="taskCountAll">(0)</span></button>
                 <button type="button" class="task-filter" data-task-filter="leave_approval">Leave <span id="taskCountLeave">(0)</span></button>
                 <button type="button" class="task-filter" data-task-filter="access_approval">Access <span id="taskCountAccess">(0)</span></button>
+                <button type="button" class="task-filter" data-task-filter="generic_request">Requests <span id="taskCountRequest">(0)</span></button>
                 <button type="button" class="task-filter" data-task-filter="follow_up">Follow-up <span id="taskCountFollowUp">(0)</span></button>
                 <button type="button" class="tasks-refresh-btn" id="tasksRefresh">Refresh tasks</button>
               </div>
@@ -1655,7 +1913,7 @@
 
   <div class="task-toast" id="taskToast" role="status" aria-live="polite" hidden>
     <button type="button" class="task-toast-close" id="taskToastClose" aria-label="Dismiss task notification">×</button>
-    <div class="task-toast-kicker">New task</div>
+    <div class="task-toast-kicker" id="taskToastKicker">New task</div>
     <div class="task-toast-title" id="taskToastTitle"></div>
     <div class="task-toast-detail" id="taskToastDetail"></div>
   </div>
@@ -1700,8 +1958,11 @@
 
   // ---------- screen switching ----------
   function showLogin() {
-    stopTaskPolling();
+    stopAttentionPolling();
+    taskAttentionCount = 0;
+    notificationAttentionCount = 0;
     updateTaskBadge(0);
+    updateNotificationBadge(0);
     hideTaskToast();
     document.getElementById("loginScreen").style.display = "flex";
     document.getElementById("appScreen").style.display   = "none";
@@ -1712,12 +1973,22 @@
   let currentUser = null;
   let activeTaskFilter = "all";
   let currentTasks = [];
-  let currentTaskCounts = { total: 0, leave: 0, access: 0, follow_up: 0 };
+  let currentTaskCounts = {
+    total: 0, leave: 0, access: 0, request: 0, follow_up: 0,
+  };
   let lastTaskCount = null;
   let knownTaskIds = new Set();
   let taskPollTimer = null;
   let taskToastTimer = null;
+  let toastTargetTab = "tasks";
   let tasksRefreshInFlight = null;
+  let currentNotifications = [];
+  let notificationUnreadCount = 0;
+  let lastNotificationUnreadCount = null;
+  let knownNotificationIds = new Set();
+  let notificationsRefreshInFlight = null;
+  let taskAttentionCount = 0;
+  let notificationAttentionCount = 0;
   function isAdmin() {
     return currentUser && ADMIN_ROLES.includes(currentUser.role);
   }
@@ -1733,6 +2004,10 @@
     assistant: {
       title: "Enterprise Agentic AI Assistant",
       subtitle: "HR · Legal · IT · Automation — governed multi-agent workflow",
+    },
+    requests: {
+      title: "Requests",
+      subtitle: "Raise leave, IT access, HR, Legal, automation, or general requests",
     },
     automation: {
       title: "Automation",
@@ -1782,6 +2057,9 @@
       else history.pushState(null, "", url);
     }
 
+    if (tab === "requests") {
+      refreshRequests({ markRead: true });
+    }
     if (tab === "tasks" && canViewTasks()) {
       refreshTasks();
     }
@@ -1838,14 +2116,19 @@
     });
     lastTaskCount = null;
     knownTaskIds = new Set();
+    lastNotificationUnreadCount = null;
+    knownNotificationIds = new Set();
+    taskAttentionCount = 0;
+    notificationAttentionCount = 0;
     updateTaskBadge(0);
+    updateNotificationBadge(0);
     activateTab(tabFromHash(), {
       updateHash: true,
       replace: true,
       focusQuery: true,
     });
     refreshLeave();
-    startTaskPolling();
+    startAttentionPolling();
     if (isAdmin() && activeTab !== "admin" && activeTab !== "tracing") {
       refreshAnalytics();
       refreshAdmin();
@@ -1896,7 +2179,10 @@
     currentUser = null;
     lastTaskCount = null;
     knownTaskIds = new Set();
+    lastNotificationUnreadCount = null;
+    knownNotificationIds = new Set();
     currentTasks = [];
+    currentNotifications = [];
     history.replaceState(null, "", "#assistant");
     showLogin();
   });
@@ -1968,6 +2254,8 @@
         data.status === "denied" ? "bot denied" : "bot",
         data.answer, badges.join(""), data.trace, data.latency_ms);
       refreshLeave();
+      refreshMyRequests();
+      refreshNotifications();
       if (canViewTasks()) refreshTasks();
       if (isAdmin()) { refreshAnalytics(); refreshAdmin(); }
     } catch (err) {
@@ -2204,6 +2492,8 @@
         "Employee notification queued (mock email/Teams)."
       );
       await refreshLeave();
+      await refreshMyRequests();
+      await refreshNotifications();
       await refreshTasks();
       if (isAdmin()) { refreshAnalytics(); refreshAdmin(); }
     } catch (err) {
@@ -2220,8 +2510,363 @@
   document.getElementById("leaveRefresh")
     .addEventListener("click", refreshLeave);
 
+
+  // ---------- Requests tab (everyone) + notifications ----------
+  const REQUEST_ROUTE_COPY = {
+    leave: {
+      hint: "Routes to your assigned manager (HR admin can also decide). Eligibility, holidays, balance, and team conflicts are checked first; approval updates mock Workday.",
+      titleLabel: "Title (optional)",
+      titlePlaceholder: "Annual leave",
+      detailsLabel: "Reason (optional)",
+      detailsPlaceholder: "Optional reason for your manager.",
+    },
+    it_access: {
+      hint: "Routes to the IT admin approval queue in Tasks. Access is never auto-granted.",
+      titleLabel: "Resource / system",
+      titlePlaceholder: "SharePoint, VPN, GitHub repository…",
+      detailsLabel: "Business justification",
+      detailsPlaceholder: "Why do you need this access?",
+    },
+    hr: {
+      hint: "Routes to the HR admin queue in Tasks. You will be notified when it is approved, completed, or rejected.",
+      titleLabel: "Title",
+      titlePlaceholder: "Benefits enrollment question",
+      detailsLabel: "Details",
+      detailsPlaceholder: "Describe the HR help you need.",
+    },
+    legal: {
+      hint: "Routes to the Legal admin queue in Tasks. You will be notified when it is approved, completed, or rejected.",
+      titleLabel: "Title",
+      titlePlaceholder: "NDA review request",
+      detailsLabel: "Details",
+      detailsPlaceholder: "Describe the legal help you need.",
+    },
+    automation: {
+      hint: "Routes to admins for automation triage in Tasks. Include volume, minutes per task, error rate, and systems if known.",
+      titleLabel: "Automation idea",
+      titlePlaceholder: "Automate invoice approvals",
+      detailsLabel: "Current process and impact",
+      detailsPlaceholder: "500/month, 20 minutes each, 8% errors, 3 systems…",
+    },
+    general: {
+      hint: "Routes to admins in Tasks. You will be notified when it is approved, completed, or rejected.",
+      titleLabel: "Title",
+      titlePlaceholder: "What do you need?",
+      detailsLabel: "Details",
+      detailsPlaceholder: "Add context for the approver.",
+    },
+  };
+
+  function updateRequestForm() {
+    const type = document.getElementById("requestType").value;
+    const copy = REQUEST_ROUTE_COPY[type] || REQUEST_ROUTE_COPY.general;
+    document.getElementById("requestLeaveDates").hidden = type !== "leave";
+    document.getElementById("requestStartDate").required = type === "leave";
+    document.getElementById("requestEndDate").required = type === "leave";
+    document.getElementById("requestTitleLabel").textContent = copy.titleLabel;
+    document.getElementById("requestTitle").placeholder = copy.titlePlaceholder;
+    document.getElementById("requestTitle").required = type !== "leave";
+    document.getElementById("requestDetailsLabel").textContent = copy.detailsLabel;
+    document.getElementById("requestDetails").placeholder = copy.detailsPlaceholder;
+    document.getElementById("requestDetails").required =
+      !["leave", "it_access"].includes(type);
+    document.getElementById("requestRouteHint").textContent = copy.hint;
+  }
+
+  function requestStatusLabel(status) {
+    return String(status || "pending").replace(/_/g, " ");
+  }
+
+  function renderMyRequests(requests) {
+    const listEl = document.getElementById("myRequestsList");
+    listEl.innerHTML = "";
+    if (!requests.length) {
+      const empty = document.createElement("div");
+      empty.className = "requests-empty";
+      empty.textContent =
+        "No requests yet. Raise your first request using the form — " +
+        "leave, IT access, HR, Legal, automation, or general.";
+      listEl.appendChild(empty);
+      return;
+    }
+    requests.forEach(req => {
+      const status = ["pending", "approved", "rejected", "resolved"]
+        .includes(req.status) ? req.status : "pending";
+      const card = document.createElement("article");
+      card.className = "my-request-card status-" + status;
+      const head = document.createElement("div");
+      head.className = "my-request-head";
+      const title = document.createElement("div");
+      title.className = "my-request-title";
+      title.textContent = req.title || req.id || "Request";
+      head.appendChild(title);
+      const pills = document.createElement("div");
+      pills.className = "my-request-pills";
+      const typePill = document.createElement("span");
+      typePill.className = "request-type-pill";
+      typePill.textContent = req.type_label || req.type || "Request";
+      const statusPill = document.createElement("span");
+      statusPill.className = "request-status-pill " + status;
+      statusPill.textContent = requestStatusLabel(status);
+      pills.appendChild(typePill);
+      pills.appendChild(statusPill);
+      head.appendChild(pills);
+      card.appendChild(head);
+      if (req.details) {
+        const detail = document.createElement("div");
+        detail.className = "my-request-detail";
+        detail.textContent = req.details;
+        card.appendChild(detail);
+      }
+      const meta = document.createElement("div");
+      meta.className = "my-request-meta";
+      meta.textContent =
+        `${req.id || ""} · routed to ${req.routed_to || "approver"} · ` +
+        `${formatTaskAge(req.created_at)}` +
+        (req.decided_by ? ` · decided by ${req.decided_by}` : "") +
+        (req.decision_note ? ` · ${req.decision_note}` : "");
+      card.appendChild(meta);
+      listEl.appendChild(card);
+    });
+  }
+
+  async function refreshMyRequests() {
+    if (!currentUser) return null;
+    try {
+      const resp = await apiFetch("/requests/mine", { background: true });
+      if (!resp.ok) throw new Error("my-requests-load-failed");
+      const data = await resp.json();
+      renderMyRequests(Array.isArray(data.requests) ? data.requests : []);
+      document.getElementById("myRequestsError").style.display = "none";
+      return data;
+    } catch (err) {
+      const errorEl = document.getElementById("myRequestsError");
+      errorEl.textContent =
+        "Couldn't load your requests. Your session is still active — use Refresh to retry.";
+      errorEl.style.display = "block";
+      return null;
+    }
+  }
+
+  function updateAttentionTitle() {
+    const count = taskAttentionCount + notificationAttentionCount;
+    updateAttentionTitle();
+  }
+
+  function updateNotificationBadge(count) {
+    notificationAttentionCount = count || 0;
+    ["notificationsBadge", "notificationBellBadge"].forEach(id => {
+      const badge = document.getElementById(id);
+      if (!badge) return;
+      badge.textContent = count > 99 ? "99+" : String(count || 0);
+      badge.hidden = !count;
+      badge.setAttribute(
+        "aria-label",
+        count === 1 ? "1 unread notification" : `${count || 0} unread notifications`
+      );
+    });
+    const countEl = document.getElementById("notificationCount");
+    if (countEl) countEl.textContent = `${count || 0} unread`;
+    updateAttentionTitle();
+  }
+
+  function renderNotifications() {
+    const listEl = document.getElementById("notificationsList");
+    listEl.innerHTML = "";
+    if (!currentNotifications.length) {
+      const empty = document.createElement("div");
+      empty.className = "requests-empty";
+      empty.textContent =
+        "No notifications yet. Approval, rejection, and resolution updates will appear here.";
+      listEl.appendChild(empty);
+      return;
+    }
+    currentNotifications.forEach(item => {
+      const card = document.createElement("article");
+      card.className = "notification-card" + (item.unread ? " unread" : "");
+      const head = document.createElement("div");
+      head.className = "notification-head";
+      const title = document.createElement("div");
+      title.className = "notification-title";
+      title.textContent = item.title || "Request update";
+      head.appendChild(title);
+      if (item.status) {
+        const pill = document.createElement("span");
+        const status = ["pending", "approved", "rejected", "resolved"]
+          .includes(item.status) ? item.status : "pending";
+        pill.className = "request-status-pill " + status;
+        pill.textContent = requestStatusLabel(status);
+        head.appendChild(pill);
+      }
+      card.appendChild(head);
+      if (item.detail) {
+        const detail = document.createElement("div");
+        detail.className = "notification-detail";
+        detail.textContent = item.detail;
+        card.appendChild(detail);
+      }
+      const meta = document.createElement("div");
+      meta.className = "notification-meta";
+      meta.textContent =
+        `${item.request_id || ""} · ${formatTaskAge(item.created_at)}` +
+        (item.unread ? " · unread" : " · read");
+      card.appendChild(meta);
+      listEl.appendChild(card);
+    });
+  }
+
+  async function refreshNotifications(options = {}) {
+    if (!currentUser) return null;
+    if (notificationsRefreshInFlight) return notificationsRefreshInFlight;
+    notificationsRefreshInFlight = (async () => {
+      try {
+        const resp = await apiFetch("/notifications", { background: true });
+        if (!resp.ok) throw new Error("notifications-load-failed");
+        const data = await resp.json();
+        const items = Array.isArray(data.notifications)
+          ? data.notifications : [];
+        const unread = Number(data.unread_count || 0);
+        const newItems = items.filter(item =>
+          item.unread && !knownNotificationIds.has(item.id)
+        );
+        const shouldNotify =
+          lastNotificationUnreadCount !== null &&
+          unread > lastNotificationUnreadCount &&
+          newItems.length > 0 &&
+          !options.suppressToast;
+        currentNotifications = items;
+        notificationUnreadCount = unread;
+        knownNotificationIds = new Set(items.map(item => item.id));
+        lastNotificationUnreadCount = unread;
+        updateNotificationBadge(unread);
+        renderNotifications();
+        document.getElementById("notificationsError").style.display = "none";
+        if (shouldNotify) {
+          showAttentionToast({
+            kicker: "Request update",
+            title: newItems.length > 1
+              ? `${newItems.length} request updates` : newItems[0].title,
+            detail: `${newItems[0].detail || ""} · Open Requests to view.`,
+            targetTab: "requests",
+          });
+          refreshMyRequests();
+          refreshLeave();
+        }
+        return data;
+      } catch (err) {
+        const errorEl = document.getElementById("notificationsError");
+        errorEl.textContent =
+          "Couldn't load notifications. Your session is still active — use Refresh to retry.";
+        errorEl.style.display = "block";
+        return null;
+      } finally {
+        notificationsRefreshInFlight = null;
+      }
+    })();
+    return notificationsRefreshInFlight;
+  }
+
+  async function markNotificationsRead() {
+    if (!currentUser || !notificationUnreadCount) return null;
+    try {
+      const resp = await apiFetch("/notifications/read", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      if (!resp.ok) throw new Error("notifications-read-failed");
+      const data = await resp.json();
+      currentNotifications = Array.isArray(data.notifications)
+        ? data.notifications : currentNotifications;
+      notificationUnreadCount = Number(data.unread_count || 0);
+      lastNotificationUnreadCount = notificationUnreadCount;
+      knownNotificationIds = new Set(
+        currentNotifications.map(item => item.id)
+      );
+      updateNotificationBadge(notificationUnreadCount);
+      renderNotifications();
+      return data;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  async function refreshRequests(options = {}) {
+    const [mine, notifications] = await Promise.all([
+      refreshMyRequests(),
+      refreshNotifications({ suppressToast: true }),
+    ]);
+    if (options.markRead && notificationUnreadCount > 0) {
+      // Render unread state first, then clear badge/title attention.
+      await markNotificationsRead();
+    }
+    return { mine, notifications };
+  }
+
+  document.getElementById("requestType")
+    .addEventListener("change", updateRequestForm);
+  updateRequestForm();
+
+  document.getElementById("requestForm")
+    .addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const submitBtn = document.getElementById("requestSubmit");
+      const resultEl = document.getElementById("requestResult");
+      const errorEl = document.getElementById("requestError");
+      resultEl.textContent = "";
+      errorEl.style.display = "none";
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Submitting…";
+      try {
+        const type = document.getElementById("requestType").value;
+        const resp = await apiFetch("/requests", {
+          method: "POST",
+          body: JSON.stringify({
+            type,
+            title: document.getElementById("requestTitle").value.trim() || null,
+            details: document.getElementById("requestDetails").value.trim() || null,
+            start_date: type === "leave"
+              ? document.getElementById("requestStartDate").value || null : null,
+            end_date: type === "leave"
+              ? document.getElementById("requestEndDate").value || null : null,
+          }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.detail || "Request failed");
+        if (!data.created) {
+          errorEl.textContent = data.message ||
+            "Request was not created. Check the details and try again.";
+          errorEl.style.display = "block";
+        } else {
+          resultEl.textContent = data.message || "Request submitted.";
+          document.getElementById("requestTitle").value = "";
+          document.getElementById("requestDetails").value = "";
+        }
+        await refreshRequests();
+        refreshLeave();
+        if (canViewTasks()) refreshTasks({ suppressToast: true });
+      } catch (err) {
+        if (err.message !== "unauthorized") {
+          errorEl.textContent = err.message;
+          errorEl.style.display = "block";
+        }
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Submit request";
+      }
+    });
+
+  document.getElementById("myRequestsRefresh")
+    .addEventListener("click", () => refreshRequests());
+  document.getElementById("notificationsRefresh")
+    .addEventListener("click", () => refreshRequests({ markRead: true }));
+  document.getElementById("notificationBell")
+    .addEventListener("click", () => {
+      activateTab("requests", { updateHash: true });
+    });
+
   // ---------- Tasks tab: manager/admin notification inbox ----------
   function updateTaskBadge(count) {
+    taskAttentionCount = count || 0;
     const badge = document.getElementById("tasksBadge");
     if (badge) {
       badge.textContent = count > 99 ? "99+" : String(count);
@@ -2248,20 +2893,31 @@
     }
   }
 
-  function showTaskToast(task, newCount) {
+  function showAttentionToast({ kicker, title, detail, targetTab }) {
     const toast = document.getElementById("taskToast");
-    if (!toast || !task) return;
-    document.getElementById("taskToastTitle").textContent =
-      newCount > 1 ? `${newCount} new tasks` : task.title;
-    document.getElementById("taskToastDetail").textContent =
-      newCount > 1
-        ? `${task.title} · Open Tasks to review.`
-        : `${task.subtitle || task.detail || ""} · Open Tasks to review.`;
+    if (!toast) return;
+    toastTargetTab = targetTab || "tasks";
+    document.getElementById("taskToastKicker").textContent =
+      kicker || "Notification";
+    document.getElementById("taskToastTitle").textContent = title || "";
+    document.getElementById("taskToastDetail").textContent = detail || "";
     toast.hidden = false;
     // Next frame so the CSS transition runs from the hidden state.
     requestAnimationFrame(() => toast.classList.add("show"));
     if (taskToastTimer) clearTimeout(taskToastTimer);
     taskToastTimer = setTimeout(hideTaskToast, 9000);
+  }
+
+  function showTaskToast(task, newCount) {
+    if (!task) return;
+    showAttentionToast({
+      kicker: "New task",
+      title: newCount > 1 ? `${newCount} new tasks` : task.title,
+      detail: newCount > 1
+        ? `${task.title} · Open Tasks to review.`
+        : `${task.subtitle || task.detail || ""} · Open Tasks to review.`,
+      targetTab: "tasks",
+    });
   }
 
   function formatTaskAge(createdAt) {
@@ -2282,6 +2938,7 @@
     return {
       leave_approval: "Leave",
       access_approval: "Access",
+      generic_request: "Request",
       follow_up: "Follow-up",
     }[type] || "Task";
   }
@@ -2293,6 +2950,7 @@
     document.getElementById("taskCountAll").textContent = `(${counts.total || 0})`;
     document.getElementById("taskCountLeave").textContent = `(${counts.leave || 0})`;
     document.getElementById("taskCountAccess").textContent = `(${counts.access || 0})`;
+    document.getElementById("taskCountRequest").textContent = `(${counts.request || 0})`;
     document.getElementById("taskCountFollowUp").textContent = `(${counts.follow_up || 0})`;
     document.querySelectorAll("[data-task-filter]").forEach(btn => {
       btn.classList.toggle("active", btn.dataset.taskFilter === activeTaskFilter);
@@ -2390,7 +3048,7 @@
         const data = await resp.json();
         const tasks = Array.isArray(data.tasks) ? data.tasks : [];
         const counts = data.counts || {
-          total: tasks.length, leave: 0, access: 0, follow_up: 0,
+          total: tasks.length, leave: 0, access: 0, request: 0, follow_up: 0,
         };
         const newTasks = tasks.filter(task => !knownTaskIds.has(task.id));
         const shouldNotify =
@@ -2438,13 +3096,15 @@
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.detail || "Task action failed");
-      const verb = action.action === "resolve"
+      const verb = action.action === "resolve" || action.action === "complete"
         ? "resolved"
         : action.action === "reject" ? "rejected" : "approved";
       if (resultEl) resultEl.textContent = `${task.title} — ${verb}.`;
       if (errorEl) errorEl.style.display = "none";
       await refreshTasks({ suppressToast: true });
       refreshLeave();
+      refreshMyRequests();
+      refreshNotifications();
       if (isAdmin()) { refreshAnalytics(); refreshAdmin(); }
     } catch (err) {
       if (err.message !== "unauthorized" && errorEl) {
@@ -2455,19 +3115,20 @@
     }
   }
 
-  function startTaskPolling() {
-    stopTaskPolling();
-    if (!canViewTasks()) {
-      updateTaskBadge(0);
-      return;
-    }
-    refreshTasks();
+  function startAttentionPolling() {
+    stopAttentionPolling();
+    if (!currentUser) return;
+    if (canViewTasks()) refreshTasks();
+    else updateTaskBadge(0);
+    refreshNotifications();
     taskPollTimer = setInterval(() => {
-      if (currentUser && canViewTasks() && getToken()) refreshTasks();
+      if (!currentUser || !getToken()) return;
+      if (canViewTasks()) refreshTasks();
+      refreshNotifications();
     }, 30000);
   }
 
-  function stopTaskPolling() {
+  function stopAttentionPolling() {
     if (taskPollTimer) {
       clearInterval(taskPollTimer);
       taskPollTimer = null;
@@ -2484,8 +3145,9 @@
     .addEventListener("click", () => refreshTasks());
   document.getElementById("taskToast")
     .addEventListener("click", () => {
+      const target = toastTargetTab || "tasks";
       hideTaskToast();
-      activateTab("tasks", { updateHash: true });
+      activateTab(target, { updateHash: true });
     });
   document.getElementById("taskToastClose")
     .addEventListener("click", (e) => {
@@ -2579,6 +3241,7 @@
             });
             refreshAdmin();
             refreshTasks();
+            refreshNotifications();
           } catch (err) { btn.disabled = false; }
         });
         item.appendChild(btn);

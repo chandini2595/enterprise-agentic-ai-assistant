@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 import analytics_9
 import approvals_23
+import requests_40
 import workday_connector_6 as wd
 from main_10 import app
 from tasks_38 import can_view_tasks, list_tasks
@@ -31,10 +32,12 @@ def reset_state():
     wd.reset_leave_state()
     analytics_9.reset_log()
     approvals_23.reset_approvals()
+    requests_40.reset_requests_state()
     yield
     wd.reset_leave_state()
     analytics_9.reset_log()
     approvals_23.reset_approvals()
+    requests_40.reset_requests_state()
 
 
 def auth_headers(username: str) -> dict:
@@ -78,7 +81,7 @@ def test_manager_sees_assigned_leave_task_with_action_endpoints():
 
     assert result["can_view_tasks"] is True
     assert result["counts"] == {
-        "total": 1, "leave": 1, "access": 0, "follow_up": 0,
+        "total": 1, "leave": 1, "access": 0, "request": 0, "follow_up": 0,
     }
     task = result["tasks"][0]
     assert task["id"] == f"leave:{request['id']}"
@@ -120,7 +123,7 @@ def test_hr_admin_sees_all_leave_and_follow_ups_not_access():
     result = list_tasks(MEERA, today=date(2026, 12, 25))
 
     assert result["counts"] == {
-        "total": 2, "leave": 1, "access": 0, "follow_up": 1,
+        "total": 2, "leave": 1, "access": 0, "request": 0, "follow_up": 1,
     }
     assert {t["type"] for t in result["tasks"]} == {
         "leave_approval", "follow_up",
@@ -135,7 +138,7 @@ def test_it_admin_sees_access_and_follow_up_tasks():
     result = list_tasks(SAM)
 
     assert result["counts"] == {
-        "total": 2, "leave": 0, "access": 1, "follow_up": 1,
+        "total": 2, "leave": 0, "access": 1, "request": 0, "follow_up": 1,
     }
     access = next(t for t in result["tasks"] if t["type"] == "access_approval")
     assert access["source_id"] == ticket["id"]
@@ -151,7 +154,7 @@ def test_legal_admin_sees_follow_ups_only_and_manager_no_follow_ups():
 
     legal = list_tasks(ALEX)
     assert legal["counts"] == {
-        "total": 1, "leave": 0, "access": 0, "follow_up": 1,
+        "total": 1, "leave": 0, "access": 0, "request": 0, "follow_up": 1,
     }
 
     manager = list_tasks(RAHUL, today=date(2026, 12, 25))
@@ -215,7 +218,7 @@ def test_access_and_follow_up_actions_remove_tasks():
     headers = auth_headers("sam")
 
     assert client.get("/tasks", headers=headers).json()["counts"] == {
-        "total": 2, "leave": 0, "access": 1, "follow_up": 1,
+        "total": 2, "leave": 0, "access": 1, "request": 0, "follow_up": 1,
     }
 
     decided = client.post(

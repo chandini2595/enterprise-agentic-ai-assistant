@@ -39,6 +39,17 @@ from tools_27 import list_tools, execute_tool, ToolError
 from tracing_35 import configure_tracing
 from workday_connector_6 import list_leave_requests_for
 from tasks_38 import list_tasks
+from requests_40 import (
+    RequestAuthorizationError,
+    RequestNotFound,
+    RequestValidationError,
+    create_universal_request,
+    decide_generic_request,
+    list_my_requests,
+    list_notifications,
+    mark_notifications_read,
+    notify_access_decision,
+)
 
 app = FastAPI(
     title="Enterprise Agentic AI Assistant",
@@ -178,9 +189,15 @@ def decide_approval(
 ):
     """Approve or reject a pending ticket. IT admin only."""
     _require_it_admin(user)
+    before = next(
+        (a for a in list_approvals() if a.get("id") == approval_id), None
+    )
+    was_pending = bool(before and before.get("status") == "pending")
     result = decide(approval_id, user, decision.approve)
     if result is None:
         raise HTTPException(status_code=404, detail="Approval not found")
+    if was_pending and result.get("status") in ("approved", "rejected"):
+        notify_access_decision(result)
     return result
 
 
@@ -336,10 +353,138 @@ def tasks(user: dict = Depends(current_user)):
     """Role-scoped pending tasks for the Tasks tab badge/toast.
 
     Manager: assigned leave approvals. HR admin: all leave approvals.
-    IT admin: access approvals. Admins: unanswered follow-ups.
-    Employee: 200 with an empty list (and no Tasks tab in the UI).
+    IT admin: access approvals. Admins: routed generic requests and
+    unanswered follow-ups. Employee: 200 with an empty list (and no
+    Tasks tab in the UI).
     """
     return list_tasks(user)
+
+
+# ---------------------------------------------------------------------------
+# Universal Requests tab (everyone) + employee notifications
+# Anyone can raise a request; routing stays governed by type. Leave
+# and IT access delegate to their existing approval workflows, while
+# HR/Legal/Automation/General requests route to admin Tasks.
+# ---------------------------------------------------------------------------
+class UniversalRequestCreate(BaseModel):
+    type: str
+    title: str | None = None
+    details: str | None = None
+    start_date: str | None = None
+    end_date: str | None = None
+
+
+class UniversalRequestDecision(BaseModel):
+    decision: str  # approve | reject | complete
+    note: str | None = None
+
+
+class NotificationsReadRequest(BaseModel):
+    notification_ids: list[int] | None = None
+
+
+@app.post("/requests")
+def create_request(
+    req: UniversalRequestCreate, user: dict = Depends(current_user)
+):
+    """Raise a request as the signed-in user.
+
+    Ineligible leave returns ok=False/created=False with reasons and
+    creates nothing, mirroring chat and POST /leave/requests.
+    """
+    try:
+        result = create_universal_request(
+            user,
+            request_type=req.type,
+            title=req.title,
+            details=req.details,
+            start_date=req.start_date,
+            end_date=req.end_date,
+        )
+    except RequestValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    created = result.get("request") or {}
+    log_request(
+        user,
+        created.get("department") or req.type.upper(),
+        status="ok",
+        masked_query=f"universal request: {result.get('type')}",
+        tools_used=(
+            ["check_leave_eligibility", "submit_leave_request"]
+            if result.get("type") == "leave" and result.get("created")
+            else ["create_access_ticket"]
+            if result.get("type") == "it_access"
+            else []
+        ),
+        event_type=(
+            "universal_request_created"
+            if result.get("created")
+            else "universal_request_ineligible"
+        ),
+        metadata={
+            "request_id": created.get("id"),
+            "request_type": result.get("type"),
+            "routed_to": created.get("routed_to"),
+        },
+    )
+    return result
+
+
+@app.get("/requests/mine")
+def my_requests(user: dict = Depends(current_user)):
+    """Only the caller's own requests, across leave/access/generic."""
+    return list_my_requests(user)
+
+
+@app.post("/requests/{request_id}/decide")
+def decide_request(
+    request_id: str,
+    req: UniversalRequestDecision,
+    user: dict = Depends(current_user),
+):
+    """Decide a generic request. Routed admin only, never requester."""
+    try:
+        result = decide_generic_request(
+            request_id, user, req.decision, note=req.note
+        )
+    except RequestAuthorizationError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except RequestNotFound as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except RequestValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    decided = result["request"]
+    log_request(
+        user,
+        decided.get("department") or "GENERAL",
+        status="ok",
+        masked_query=f"universal request decision {request_id}",
+        event_type="universal_request_decided",
+        metadata={
+            "request_id": request_id,
+            "request_type": decided.get("type"),
+            "decision": decided.get("status"),
+            "already_decided": result.get("already_decided", False),
+        },
+    )
+    return result
+
+
+@app.get("/notifications")
+def notifications(user: dict = Depends(current_user)):
+    """Own decision notifications + unread count for bell/badge."""
+    return list_notifications(user)
+
+
+@app.post("/notifications/read")
+def read_notifications(
+    req: NotificationsReadRequest | None = None,
+    user: dict = Depends(current_user),
+):
+    """Mark own notifications read (all when no ids are supplied)."""
+    return mark_notifications_read(
+        user, req.notification_ids if req else None
+    )
 
 
 # ---------------------------------------------------------------------------

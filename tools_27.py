@@ -27,6 +27,7 @@ except Exception:  # pragma: no cover - langsmith absent
         return wrap
 from approvals_23 import create_approval
 from knowledge_base_2 import search_kb
+from requests_40 import notify_leave_decision
 from workday_connector_6 import (
     LeaveAuthorizationError,
     LeaveRequestError,
@@ -95,7 +96,7 @@ def _decide_leave(
     LookupError so the API can map them to 403/404.
     """
     try:
-        return _decide_leave_request(
+        result = _decide_leave_request(
             request_id,
             manager_id,
             decision,
@@ -104,6 +105,11 @@ def _decide_leave(
         )
     except LeaveRequestError as e:
         raise ToolError(str(e))
+    # One notification hook for API, Tasks, and chat decisions.
+    # Idempotent re-decisions do not notify twice.
+    if result.get("ok") and not result.get("already_decided"):
+        notify_leave_decision(result["request"])
+    return result
 
 
 def _my_leave_requests(employee_id: str) -> dict:

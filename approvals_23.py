@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 _APPROVALS: list[dict] = []
 
 
-def create_approval(user: dict, resource: str) -> dict:
+def create_approval(user: dict, resource: str, details: str | None = None) -> dict:
     """Open a new pending approval ticket."""
     tid = f"A{1001 + len(_APPROVALS)}"
     record = {
@@ -28,6 +28,7 @@ def create_approval(user: dict, resource: str) -> dict:
         "requester":   user.get("name"),
         "requester_id": user.get("employee_id"),
         "resource":    resource,
+        "details":     details,
         "status":      "pending",   # pending | approved | rejected
         "created_at":  datetime.now(timezone.utc).isoformat(),
         "decided_at":  None,

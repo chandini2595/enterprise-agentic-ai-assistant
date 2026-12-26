@@ -221,7 +221,12 @@ def run_evaluation() -> dict:
 
         for case in GOLDEN_CASES:
             snapshot = None
+            notification_snapshot = None
             if case.get("leave_state"):
+                from requests_40 import (
+                    restore_notification_state,
+                    snapshot_notification_state,
+                )
                 from workday_connector_6 import (
                     reset_leave_state,
                     restore_leave_state,
@@ -230,6 +235,9 @@ def run_evaluation() -> dict:
                 )
 
                 snapshot = snapshot_leave_state()
+                # Leave decisions notify the employee; isolate those
+                # notifications too so eval never pollutes the demo inbox.
+                notification_snapshot = snapshot_notification_state()
                 reset_leave_state()
                 if case["leave_state"] == "pending_priya":
                     seeded = submit_leave_request(
@@ -241,6 +249,10 @@ def run_evaluation() -> dict:
             finally:
                 if snapshot is not None:
                     restore_leave_state(snapshot)
+                if notification_snapshot is not None:
+                    from requests_40 import restore_notification_state
+
+                    restore_notification_state(notification_snapshot)
             problems = _check_case(case, result)
 
             bucket = by_category.setdefault(
