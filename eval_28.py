@@ -239,6 +239,20 @@ def run_evaluation() -> dict:
 
     from router_agent_8 import route
 
+    # Persistence is suspended for the whole run: golden cases
+    # create leave/access/generic requests, notifications, and
+    # analytics entries, and none of that may pollute the shared
+    # Upstash store (or the in-memory demo state, snapshotted
+    # below for analytics/approvals; leave/generic/notifications
+    # are isolated per stateful case further down).
+    from analytics_9 import restore_log, snapshot_log
+    from approvals_23 import restore_approvals, snapshot_approvals
+    from store_43 import suspended
+
+    _suspend_ctx = suspended()
+    _suspend_ctx.__enter__()
+    analytics_snapshot = snapshot_log()
+    approvals_snapshot = snapshot_approvals()
     _RUNNING = True
     try:
         failures = []
@@ -324,3 +338,6 @@ def run_evaluation() -> dict:
         }
     finally:
         _RUNNING = False
+        restore_log(analytics_snapshot)
+        restore_approvals(approvals_snapshot)
+        _suspend_ctx.__exit__(None, None, None)

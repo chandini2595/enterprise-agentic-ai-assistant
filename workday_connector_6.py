@@ -3,7 +3,9 @@ workday_connector_6.py
 ----------------------
 Workday connector. Runs in two modes, picked by WORKDAY_MODE in config:
 
-  mock  -> in-memory dict, used for demos and tests.
+  mock  -> seeded directory in code; mutable state (leave
+           requests, balances, id counter) persists via store_43
+           (Upstash Redis when configured, in-memory otherwise).
   real  -> live calls to Workday REST API over OAuth 2.0.
 
 Interview talking point:
@@ -34,6 +36,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+import store_43
 from config_1 import (
     WORKDAY_MODE,
     WORKDAY_TENANT,
@@ -178,6 +181,39 @@ _SEED_LEAVE_REQUESTS = [
 _LEAVE_REQUESTS: list[dict] = copy.deepcopy(_SEED_LEAVE_REQUESTS)
 _LEAVE_NEXT_ID = 1001
 
+_COLLECTION = "workday_leave"
+
+
+def _load() -> None:
+    """Refresh mutable state from the persistent store.
+
+    The employee directory/holidays stay seeded in code; only
+    balances, leave requests (with audit trails), and the id
+    counter are persisted. No-op in in-memory mode or when the
+    store has no document yet (first run keeps the seed).
+    """
+    global _WORKDAY_DB, _LEAVE_REQUESTS, _LEAVE_NEXT_ID
+    document = store_43.load_collection(_COLLECTION)
+    if not isinstance(document, dict):
+        return
+    _WORKDAY_DB = copy.deepcopy(_DEFAULT_WORKDAY_DB)
+    for employee_id, balance in (document.get("balances") or {}).items():
+        if employee_id in _WORKDAY_DB:
+            _WORKDAY_DB[employee_id]["leave_balance"] = balance
+    _LEAVE_REQUESTS = list(document.get("requests") or [])
+    _LEAVE_NEXT_ID = int(document.get("next_id") or 1001)
+
+
+def _save() -> None:
+    store_43.save_collection(_COLLECTION, {
+        "balances": {
+            employee_id: record["leave_balance"]
+            for employee_id, record in _WORKDAY_DB.items()
+        },
+        "requests": _LEAVE_REQUESTS,
+        "next_id": _LEAVE_NEXT_ID,
+    })
+
 
 class LeaveRequestError(ValueError):
     """Invalid leave-request input (bad dates, unknown employee...)."""
@@ -214,6 +250,7 @@ def get_company_holidays() -> list[dict]:
 
 def get_team_members(employee_id: str) -> list[dict]:
     """Teammates sharing the employee's manager (including themself)."""
+    _load()
     emp = _WORKDAY_DB.get(employee_id)
     if not emp:
         return []
@@ -249,6 +286,7 @@ def check_leave_eligibility(
     human-readable reasons instead of raising for business-rule
     failures; malformed dates raise LeaveRequestError.
     """
+    _load()
     start = _parse_date(start_date, "start_date")
     end = _parse_date(end_date, "end_date")
     emp = _WORKDAY_DB.get(employee_id)
@@ -424,6 +462,7 @@ def submit_leave_request(
     }
     _LEAVE_NEXT_ID += 1
     _LEAVE_REQUESTS.append(request)
+    _save()
     return {
         "ok": True,
         "created": True,
@@ -464,6 +503,7 @@ def decide_leave_request(
             "decision must be 'approve' or 'reject'."
         )
 
+    _load()
     request = _find_leave_request(request_id)
     if request is None:
         raise LeaveRequestNotFound(
@@ -536,6 +576,7 @@ def decide_leave_request(
         "event": f"leave_request_{normalized}",
         "status": "queued",
     })
+    _save()
     return {
         "ok": True,
         "already_decided": False,
@@ -546,6 +587,7 @@ def decide_leave_request(
 
 def get_my_leave_requests(employee_id: str) -> list[dict]:
     """The employee's own leave requests, newest first."""
+    _load()
     return [
         copy.deepcopy(req)
         for req in reversed(_LEAVE_REQUESTS)
@@ -561,6 +603,7 @@ def list_leave_requests_for(user: dict) -> dict:
     and all pending approvals. Other admins/employees never see
     another person's requests here.
     """
+    _load()
     employee_id = user.get("employee_id")
     role = user.get("role")
     own = get_my_leave_requests(employee_id) if employee_id else []
@@ -601,6 +644,7 @@ def list_leave_requests_for(user: dict) -> dict:
 
 def snapshot_leave_state() -> dict:
     """Deep-copy balances + requests (eval harness isolation)."""
+    _load()
     return {
         "db": copy.deepcopy(_WORKDAY_DB),
         "requests": copy.deepcopy(_LEAVE_REQUESTS),
@@ -613,6 +657,7 @@ def restore_leave_state(snapshot: dict) -> None:
     _WORKDAY_DB = copy.deepcopy(snapshot["db"])
     _LEAVE_REQUESTS = copy.deepcopy(snapshot["requests"])
     _LEAVE_NEXT_ID = snapshot["next_id"]
+    _save()
 
 
 def reset_leave_state() -> None:
@@ -621,6 +666,7 @@ def reset_leave_state() -> None:
     _WORKDAY_DB = copy.deepcopy(_DEFAULT_WORKDAY_DB)
     _LEAVE_REQUESTS = copy.deepcopy(_SEED_LEAVE_REQUESTS)
     _LEAVE_NEXT_ID = 1001
+    _save()
 
 
 # Backwards-friendly alias.
@@ -749,16 +795,22 @@ def _real_apply_leave(employee_id: str, days: int) -> dict:
 def get_employee(employee_id: str) -> dict:
     if WORKDAY_MODE == "real":
         return _real_get_employee(employee_id)
+    _load()
     return _mock_get_employee(employee_id)
 
 
 def get_leave_balance(employee_id: str) -> int:
     if WORKDAY_MODE == "real":
         return _real_get_leave_balance(employee_id)
+    _load()
     return _mock_get_leave_balance(employee_id)
 
 
 def apply_leave(employee_id: str, days: int) -> dict:
     if WORKDAY_MODE == "real":
         return _real_apply_leave(employee_id, days)
-    return _mock_apply_leave(employee_id, days)
+    _load()
+    result = _mock_apply_leave(employee_id, days)
+    if result.get("ok"):
+        _save()
+    return result

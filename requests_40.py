@@ -16,9 +16,10 @@ unified front door, not a replacement for the governed workflows:
 Decision events create in-app notifications for the requester, so an
 employee learns that leave/access/generic work was approved, rejected,
 or resolved without having to keep checking. Title/details are
-PII-masked before storage. State is in-memory for the demo, consistent
-with the existing stores; production would use Postgres/Redis plus
-email/Teams/push delivery.
+PII-masked before storage. State persists via store_43 (Upstash
+Redis when configured, in-memory otherwise) so requests and
+notifications survive logout/login and serverless instance hops;
+production would add email/Teams/push delivery.
 
 Interview talking point:
 "One intake for every employee request, but routing stays governed:
@@ -30,6 +31,7 @@ import copy
 import re
 from datetime import datetime, timezone
 
+import store_43
 from approvals_23 import create_approval, list_approvals
 from pii_filter_3 import mask_pii
 from rbac_4 import is_admin
@@ -104,6 +106,40 @@ _GENERIC_NEXT_ID = 1001
 _NOTIFICATIONS: list[dict] = []
 _NOTIFICATION_NEXT_ID = 1
 
+_GENERIC_COLLECTION = "generic_requests"
+_NOTIFICATION_COLLECTION = "notifications"
+_MAX_NOTIFICATIONS = 500
+
+
+def _load_generic() -> None:
+    global _GENERIC_REQUESTS, _GENERIC_NEXT_ID
+    document = store_43.load_collection(_GENERIC_COLLECTION)
+    if isinstance(document, dict):
+        _GENERIC_REQUESTS = list(document.get("requests") or [])
+        _GENERIC_NEXT_ID = int(document.get("next_id") or 1001)
+
+
+def _save_generic() -> None:
+    store_43.save_collection(_GENERIC_COLLECTION, {
+        "requests": _GENERIC_REQUESTS,
+        "next_id": _GENERIC_NEXT_ID,
+    })
+
+
+def _load_notifications() -> None:
+    global _NOTIFICATIONS, _NOTIFICATION_NEXT_ID
+    document = store_43.load_collection(_NOTIFICATION_COLLECTION)
+    if isinstance(document, dict):
+        _NOTIFICATIONS = list(document.get("notifications") or [])
+        _NOTIFICATION_NEXT_ID = int(document.get("next_id") or 1)
+
+
+def _save_notifications() -> None:
+    store_43.save_collection(_NOTIFICATION_COLLECTION, {
+        "notifications": _NOTIFICATIONS[-_MAX_NOTIFICATIONS:],
+        "next_id": _NOTIFICATION_NEXT_ID,
+    })
+
 
 class RequestValidationError(ValueError):
     """Invalid universal-request input."""
@@ -159,6 +195,7 @@ def notify_user(
     if not employee_id:
         return None
     global _NOTIFICATION_NEXT_ID
+    _load_notifications()
     record = {
         "id": _NOTIFICATION_NEXT_ID,
         "employee_id": employee_id,
@@ -174,6 +211,8 @@ def notify_user(
     }
     _NOTIFICATION_NEXT_ID += 1
     _NOTIFICATIONS.append(record)
+    del _NOTIFICATIONS[:-_MAX_NOTIFICATIONS]
+    _save_notifications()
     return copy.deepcopy(record)
 
 
@@ -223,6 +262,7 @@ def notify_access_decision(ticket: dict) -> dict | None:
 
 def list_notifications(user: dict) -> dict:
     """Own notifications only, newest first, with unread count."""
+    _load_notifications()
     employee_id = user.get("employee_id")
     items = [
         copy.deepcopy(item)
@@ -242,6 +282,7 @@ def mark_notifications_read(
     user: dict, notification_ids: list[int] | None = None
 ) -> dict:
     """Mark own notifications read (all when ids are omitted)."""
+    _load_notifications()
     employee_id = user.get("employee_id")
     wanted = (
         {int(item) for item in notification_ids}
@@ -257,12 +298,15 @@ def mark_notifications_read(
         item["unread"] = False
         item["read_at"] = now
         marked += 1
+    if marked:
+        _save_notifications()
     result = list_notifications(user)
     result["marked_read"] = marked
     return result
 
 
 def snapshot_notification_state() -> dict:
+    _load_notifications()
     return {
         "notifications": copy.deepcopy(_NOTIFICATIONS),
         "next_id": _NOTIFICATION_NEXT_ID,
@@ -273,6 +317,7 @@ def restore_notification_state(snapshot: dict) -> None:
     global _NOTIFICATIONS, _NOTIFICATION_NEXT_ID
     _NOTIFICATIONS = copy.deepcopy(snapshot["notifications"])
     _NOTIFICATION_NEXT_ID = snapshot["next_id"]
+    _save_notifications()
 
 
 # ---------------------------------------------------------------------------
@@ -465,6 +510,7 @@ def create_universal_request(
         raise RequestValidationError("details are required.")
 
     global _GENERIC_NEXT_ID
+    _load_generic()
     meta = REQUEST_TYPES[normalized]
     record = _base_record(
         request_id=f"REQ-{_GENERIC_NEXT_ID}",
@@ -488,6 +534,7 @@ def create_universal_request(
     )
     _GENERIC_NEXT_ID += 1
     _GENERIC_REQUESTS.append(record)
+    _save_generic()
     return {
         "ok": True,
         "created": True,
@@ -551,6 +598,7 @@ def parse_chat_request(query: str) -> dict | None:
 
 
 def snapshot_generic_request_state() -> dict:
+    _load_generic()
     return {
         "requests": copy.deepcopy(_GENERIC_REQUESTS),
         "next_id": _GENERIC_NEXT_ID,
@@ -561,6 +609,7 @@ def restore_generic_request_state(snapshot: dict) -> None:
     global _GENERIC_REQUESTS, _GENERIC_NEXT_ID
     _GENERIC_REQUESTS = copy.deepcopy(snapshot["requests"])
     _GENERIC_NEXT_ID = snapshot["next_id"]
+    _save_generic()
 
 
 def list_my_requests(user: dict) -> dict:
@@ -584,6 +633,7 @@ def list_my_requests(user: dict) -> dict:
         for ticket in list_approvals()
         if ticket.get("requester_id") == employee_id
     )
+    _load_generic()
     records.extend(
         _public_generic(record)
         for record in _GENERIC_REQUESTS
@@ -606,6 +656,7 @@ def list_pending_generic_requests(user: dict) -> list[dict]:
     role = user.get("role")
     if not is_admin(role):
         return []
+    _load_generic()
     return [
         _public_generic(record)
         for record in reversed(_GENERIC_REQUESTS)
@@ -642,6 +693,7 @@ def decide_generic_request(
             "decision must be approve, reject, or complete."
         )
 
+    _load_generic()
     record = next(
         (
             item for item in _GENERIC_REQUESTS
@@ -678,6 +730,7 @@ def decide_generic_request(
         "at": record["decided_at"],
         "detail": record["decision_note"] or f"Request {status}.",
     })
+    _save_generic()
     notify_user(
         record.get("requester_id"),
         title=f"{record.get('type_label')} request {record['id']} {status}",
@@ -706,3 +759,5 @@ def reset_requests_state() -> None:
     _GENERIC_NEXT_ID = 1001
     _NOTIFICATIONS = []
     _NOTIFICATION_NEXT_ID = 1
+    _save_generic()
+    _save_notifications()

@@ -27,7 +27,7 @@ every answer carries an auditable **trace** of how it was produced.
 | **Identify opportunity** | Automation agent + `POST /opportunities` score a process (volume, minutes, error rate, systems) into hours saved, a 0–100 priority score, and a recommendation band |
 | **Design** | LangGraph `StateGraph` orchestrator + specialist agent nodes with structured tool schemas; human-in-the-loop controls designed in, not bolted on |
 | **Integrate** | Connectors for Workday (HR data), ServiceNow (tickets/approvals), SharePoint (documents/access), with `GET /integrations` health checks |
-| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 260-test pytest suite |
+| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 270-test pytest suite |
 | **Deploy** | FastAPI service + chat UI, deployed on Vercel; Docker image included |
 | **Monitor** | Admin-only monitoring: adoption analytics, per-agent performance, and an unanswered-request queue so admins can follow up with people who got no answer |
 | **Responsible AI** | PII masking before the LLM, RBAC by role, cross-employee data guard, least-privilege connectors, human approval for writes, full answer trace |
@@ -265,22 +265,15 @@ approved team-leave conflicts block submission; balance is re-checked
 at approval time so it can never be overdrawn. Demo data is fictional
 and clearly labeled mock Workday — Priya Sharma (14 days) reports to
 Rahul Verma; teammate Jordan Lee's approved 2027-01-12..14 leave
-powers the conflict demo. State is in-memory per process (see
-limitations in the deployment notes): on serverless, a request created
-on one instance may not be visible on another until a shared store
-(e.g. Redis/Postgres) replaces the mock. The Tasks tab polls
-`GET /tasks` every 30 seconds for badge/toast notifications;
-production would use a shared store plus websockets/push instead of
-polling. Universal generic requests and employee notifications use the
-same in-memory + 30s-polling model; production would persist them in
-Postgres/Redis and deliver via websockets/push plus email/Teams.
-To soften per-instance demo fragility without an external service,
-the UI retries background notification/request loads once and merges
-the server's own just-submitted request response into "My requests"
-(labeled "submitted this session — waiting to sync") until the
-server list contains it; the server copy always wins. The real fix
-remains a shared store (e.g. Upstash Redis) — there is no session
-affinity guarantee on Vercel serverless.
+powers the conflict demo. Mutable state (leave requests/balances,
+generic requests, notifications, access approvals, analytics/
+unanswered queue, and all id counters) persists via `store_43.py`:
+Upstash Redis when configured (see "Persistent storage" below),
+in-memory otherwise — without it, on serverless a request created on
+one instance may not be visible on another, since Vercel offers no
+session affinity. The Tasks tab polls `GET /tasks` every 30 seconds
+for badge/toast notifications; production would use websockets/push
+instead of polling, and deliver notifications via email/Teams too.
 
 ## Architecture
 
@@ -371,6 +364,47 @@ review and consider `LANGSMITH_HIDE_INPUTS=true` (and/or
 and metadata without message content. The demo default leaves inputs
 visible so the trace tree is useful in a walkthrough.
 
+### Persistent storage with Upstash Redis
+
+Requests, tasks, notifications, leave state, access approvals, and
+the analytics/unanswered queue must survive logout/login and be
+visible to every user — on Vercel serverless, in-memory module state
+does neither (each request can land on a different instance).
+`store_43.py` therefore persists each mutable collection as one
+JSON document under `ea:v1:<collection>` in **Upstash Redis** over
+its REST API (no new dependency — one HTTPS POST per command via
+`requests`). Modules load-on-read and save-on-write, so every
+instance sees the same state; seed data (users, policies, holidays,
+team directory) stays in code. The eval harness runs with
+persistence suspended, so golden cases never pollute the store.
+
+Setup (free tier is plenty for the demo):
+
+1. On Vercel: **Project → Storage → Create Database → Upstash Redis**
+   (free plan), and connect it to the project. Vercel auto-adds
+   `KV_REST_API_URL` / `KV_REST_API_TOKEN` environment variables.
+   (Manual alternative: create a database at
+   <https://upstash.com/> and set `UPSTASH_REDIS_REST_URL` /
+   `UPSTASH_REDIS_REST_TOKEN` yourself — either pair works.)
+2. **Redeploy** so the function picks up the new env vars.
+3. Verify: log in as an admin — `GET /admin/tracing` includes
+   `storage: {backend: "upstash", configured: true, ...}` (never the
+   URL or token). Then raise a request as Priya, log out/in, and
+   confirm it is still in My requests and in the approver's Tasks.
+
+Without the env vars the app runs exactly as before (in-memory;
+local dev and tests need no account). If Redis is configured but
+unreachable, the app degrades to its in-memory copy instead of
+erroring, and the admin status shows the scrubbed last error.
+
+Limitations, honestly: a collection is one JSON document, so writes
+are read-modify-write of the whole document — two instances mutating
+the same collection at the same instant can lose one update (last
+write wins). Fine for demo traffic; production would use per-record
+keys/transactions in Redis or Postgres row locks. Analytics and
+notifications are capped at the newest 500 entries to bound document
+size.
+
 | Module | Role |
 |---|---|
 | `main_10.py` | FastAPI app and REST endpoints |
@@ -390,6 +424,7 @@ visible so the trace tree is useful in a walkthrough.
 | `analytics_9.py` | Adoption metrics, agent performance, unanswered queue |
 | `tracing_35.py` | LangSmith agent tracing: env gating, status, input redaction |
 | `tasks_38.py` | Manager/admin task inbox aggregation over leave, access-approval, generic-request, and unanswered stores |
+| `store_43.py` | Persistent document store: Upstash Redis REST when env-configured (`UPSTASH_REDIS_REST_*` or Vercel `KV_REST_API_*`), in-memory fallback, eval suspension, admin-safe status |
 | `requests_40.py` | Universal Requests intake/routing (leave + IT access delegate to governed workflows; HR/Legal/Automation/General stored PII-masked), My-requests aggregation, generic decisions, and employee decision notifications |
 | `ui_20.html` | Enterprise SaaS-style UI (single file, no CDNs): sidebar tabs for Assistant (chat + trace timeline only — simplified; requests are raised in chat), Requests tracking (notifications, My requests),, Automation (opportunity form), manager/admin Tasks (badge + toast notifications, filters, inline approve/complete/reject/resolve), admin-only Admin (analytics, evaluation/metrics actions, unanswered queue, agent performance), and admin-only Tracing (LangSmith status, open-traces button, node/tool inspection guide); notification bell in the header for every role |
 
@@ -406,7 +441,7 @@ against mock connectors and a mock LLM by default.
 ## Run tests and evaluation
 
 ```bash
-pytest -q        # 260 tests
+pytest -q        # 270 tests
 ```
 
 Or, once logged in as an admin, open `GET /eval` for the golden-case harness result.

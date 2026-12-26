@@ -36,6 +36,7 @@ from rbac_4 import is_admin
 from auth_21 import login, logout, get_user_from_token
 from approvals_23 import list_approvals, decide
 from tools_27 import list_tools, execute_tool, ToolError
+from store_43 import storage_status
 from tracing_35 import configure_tracing
 from workday_connector_6 import list_leave_requests_for
 from tasks_38 import list_tasks
@@ -601,6 +602,10 @@ def admin_tracing(user: dict = Depends(require_admin)):
     """LangSmith agent-tracing status (admin only).
 
     Returns enabled/project/endpoint-host/key-configured - never the
-    API key itself. Setup: see tracing_35.py / README.
+    API key itself. Setup: see tracing_35.py / README. Also carries
+    persistent-storage status (backend/configured/last error only -
+    never the Redis URL or token; see store_43.py).
     """
-    return configure_tracing()
+    status = configure_tracing()
+    status["storage"] = storage_status()
+    return status

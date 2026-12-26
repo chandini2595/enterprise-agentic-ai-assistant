@@ -3236,6 +3236,18 @@
         "vars and redeploy (see README).";
       el.appendChild(line);
     }
+    const storage = t && t.storage;
+    if (storage) {
+      const storageLine = document.createElement("div");
+      storageLine.textContent =
+        storage.backend === "upstash"
+          ? "Persistent storage: Upstash Redis connected — requests, " +
+            "tasks, notifications, and leave survive logout/login."
+          : "Persistent storage: in-memory (Upstash not configured) — " +
+            "requests may disappear across serverless instances. " +
+            "See README: Vercel Storage → Upstash Redis.";
+      el.appendChild(storageLine);
+    }
   }
 
   document.getElementById("adminRefresh")

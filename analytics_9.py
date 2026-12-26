@@ -3,8 +3,9 @@ analytics_9.py
 --------------
 Adoption analytics + admin unanswered-request queue.
 
-Every request is logged (in-memory; a database/warehouse in
-production) so admins can answer two questions:
+Every request is logged (persisted via store_43 - Upstash Redis
+when configured, in-memory otherwise) so admins can answer two
+questions:
 
 1. How are the agents performing?  -> summary() / agent_performance()
 2. Who did NOT get an answer, so a human can follow up?
@@ -18,14 +19,36 @@ classification confidence below config_1.LOW_CONFIDENCE_THRESHOLD).
 The last three are the unanswered queue until an admin resolves them.
 """
 
-import itertools
+import copy
 import math
 from collections import Counter
 from datetime import datetime, timezone
 
-# In-memory log. In production this would be a database or warehouse.
+import store_43
+
+# Request log, persisted as one JSON document via store_43 when
+# Upstash is configured; plain in-memory list otherwise. Capped so
+# the document stays small (oldest entries drop off).
 _REQUEST_LOG: list[dict] = []
-_ID_COUNTER = itertools.count(1)
+_NEXT_ID = 1
+_COLLECTION = "analytics"
+_MAX_ENTRIES = 500
+
+
+def _load() -> None:
+    """Refresh from the persistent store (no-op in-memory mode)."""
+    global _REQUEST_LOG, _NEXT_ID
+    document = store_43.load_collection(_COLLECTION)
+    if isinstance(document, dict):
+        _REQUEST_LOG = list(document.get("log") or [])
+        _NEXT_ID = int(document.get("next_id") or 1)
+
+
+def _save() -> None:
+    store_43.save_collection(_COLLECTION, {
+        "log": _REQUEST_LOG[-_MAX_ENTRIES:],
+        "next_id": _NEXT_ID,
+    })
 
 UNANSWERED_STATUSES = ("denied", "no_answer", "low_confidence")
 
@@ -49,8 +72,10 @@ def log_request(
     router passes the post-guardrail query); the raw query is never
     accepted here.
     """
+    global _NEXT_ID
+    _load()
     entry = {
-        "id": next(_ID_COUNTER),
+        "id": _NEXT_ID,
         "ts": datetime.now(timezone.utc).isoformat(),
         "user": user.get("name"),
         "employee_id": user.get("employee_id"),
@@ -73,12 +98,16 @@ def log_request(
         "resolved_at": None,
         "resolution_note": None,
     }
+    _NEXT_ID += 1
     _REQUEST_LOG.append(entry)
-    return entry
+    del _REQUEST_LOG[:-_MAX_ENTRIES]
+    _save()
+    return copy.deepcopy(entry)
 
 
 def summary() -> dict:
     """Return aggregate stats for the (admin-only) dashboard."""
+    _load()
     total = len(_REQUEST_LOG)
     by_dept = Counter(r["department"] for r in _REQUEST_LOG)
     by_status = Counter(r["status"] for r in _REQUEST_LOG)
@@ -99,6 +128,7 @@ def summary() -> dict:
 
 
 def recent(n: int = 10) -> list[dict]:
+    _load()
     return [dict(r) for r in _REQUEST_LOG[-n:]]
 
 
@@ -112,6 +142,7 @@ def unanswered(
     satisfactory answer. Copies are returned so callers cannot mutate
     the log.
     """
+    _load()
     entries = [
         r for r in _REQUEST_LOG
         if r["status"] in UNANSWERED_STATUSES and not r["resolved"]
@@ -135,6 +166,7 @@ def mark_resolved(
 
     Idempotent: resolving an already-resolved entry returns it as-is.
     """
+    _load()
     for entry in _REQUEST_LOG:
         if entry["id"] == entry_id:
             if not entry["resolved"]:
@@ -144,6 +176,7 @@ def mark_resolved(
                     timezone.utc
                 ).isoformat()
                 entry["resolution_note"] = note
+                _save()
             return dict(entry)
     return None
 
@@ -158,6 +191,7 @@ def _percentile(values: list[float], pct: float) -> float | None:
 
 def agent_performance() -> dict:
     """Per-department (per-agent) performance for the admin overview."""
+    _load()
     departments: dict[str, list[dict]] = {}
     for entry in _REQUEST_LOG:
         departments.setdefault(entry["department"], []).append(entry)
@@ -184,8 +218,22 @@ def agent_performance() -> dict:
     return performance
 
 
+def snapshot_log() -> dict:
+    """Deep-copy state (eval harness isolation)."""
+    _load()
+    return {"log": copy.deepcopy(_REQUEST_LOG), "next_id": _NEXT_ID}
+
+
+def restore_log(snapshot: dict) -> None:
+    global _REQUEST_LOG, _NEXT_ID
+    _REQUEST_LOG = copy.deepcopy(snapshot["log"])
+    _NEXT_ID = snapshot["next_id"]
+    _save()
+
+
 def reset_log() -> None:
     """Clear the log and id counter (tests)."""
-    global _ID_COUNTER
-    _REQUEST_LOG.clear()
-    _ID_COUNTER = itertools.count(1)
+    global _REQUEST_LOG, _NEXT_ID
+    _REQUEST_LOG = []
+    _NEXT_ID = 1
+    _save()
