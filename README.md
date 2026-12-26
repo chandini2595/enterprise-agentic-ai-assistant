@@ -27,7 +27,7 @@ every answer carries an auditable **trace** of how it was produced.
 | **Identify opportunity** | Automation agent + `POST /opportunities` score a process (volume, minutes, error rate, systems) into hours saved, a 0–100 priority score, and a recommendation band |
 | **Design** | LangGraph `StateGraph` orchestrator + specialist agent nodes with structured tool schemas; human-in-the-loop controls designed in, not bolted on |
 | **Integrate** | Connectors for Workday (HR data), ServiceNow (tickets/approvals), SharePoint (documents/access), with `GET /integrations` health checks |
-| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 151-test pytest suite |
+| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 163-test pytest suite |
 | **Deploy** | FastAPI service + chat UI, deployed on Vercel; Docker image included |
 | **Monitor** | Admin-only monitoring: adoption analytics, per-agent performance, and an unanswered-request queue so admins can follow up with people who got no answer |
 | **Responsible AI** | PII masking before the LLM, RBAC by role, cross-employee data guard, least-privilege connectors, human approval for writes, full answer trace |
@@ -116,6 +116,12 @@ every answer carries an auditable **trace** of how it was produced.
 | `GET /health`, `GET /docs` | Health check, Swagger UI |
 
 All endpoints except `/`, `/health`, and `/login` require a session token.
+Sessions are **stateless HMAC-signed tokens** (12h expiry): any serverless
+instance can verify them, so login survives Vercel routing requests to
+different instances — an in-memory session dict does not. Set
+`SESSION_SECRET` in the environment for production (a labeled demo secret
+is the fallback); rotating it revokes all outstanding tokens. Logout is
+client-side token discard, bounded by expiry.
 Endpoints marked *(admin)* additionally require an admin role
 (`hr_admin` / `legal_admin` / `it_admin`) and return 403 otherwise; QA and
 Monitoring chat routing is likewise admin-only.
@@ -142,7 +148,8 @@ START
 ```
 
 The graph is compiled once at startup, without a checkpointer: the API is
-stateless per request (sessions live in the auth layer), and in-memory
+stateless per request (sessions are signed tokens, not server state),
+and in-memory
 checkpoints would accumulate per request on serverless. For multi-turn
 conversations, compile with a checkpointer (MemorySaver locally, Postgres
 in production) and pass a `thread_id` per conversation.
@@ -169,7 +176,7 @@ enabling it in production.
 | `rbac_4.py` | Role-based access control |
 | `personal_data_guard_24.py` | Cross-employee safety guard |
 | `approvals_23.py` | Human-in-the-loop approval workflow |
-| `auth_21.py` | Session-based login |
+| `auth_21.py` | Login + stateless HMAC-signed session tokens (serverless-safe) |
 | `llm_client_5.py` | LLM wrapper (mock + OpenAI) |
 | `analytics_9.py` | Adoption metrics, agent performance, unanswered queue |
 | `ui_20.html` | Chat UI: chips, trace panel, opportunity form, admin panel |
@@ -187,7 +194,7 @@ against mock connectors and a mock LLM by default.
 ## Run tests and evaluation
 
 ```bash
-pytest -q        # 151 tests
+pytest -q        # 163 tests
 ```
 
 Or, once logged in as an admin, open `GET /eval` for the golden-case harness result.
@@ -195,7 +202,9 @@ Or, once logged in as an admin, open `GET /eval` for the golden-case harness res
 ## Responsible AI & security notes
 
 - PII never reaches the LLM — masked at the router before dispatch.
-- Role is never trusted from the client — resolved from the session token.
+- Role is never trusted from the client — resolved server-side from the
+  directory after verifying the signed session token; the token carries
+  only the username and expiry, never the role.
 - Access requests go to a human approver, never auto-granted.
 - Cross-employee queries are refused before the LLM sees the prompt, so
   prompt injection cannot bypass access policy.

@@ -8,7 +8,10 @@
     1. Page loads -> check localStorage for a session token.
     2. No token -> show login screen.
     3. Valid token -> show chat; user's name + role come from /me.
-    4. 401 on any API call -> drop token, show login again.
+    4. 401 on a user-initiated API call -> drop token, show login.
+       Background admin refreshes never bounce to login; they show a
+       "couldn't load, retry" note instead (a transient failure right
+       after login must not look like a failed login).
 
   Interview talking point:
   "The role is never chosen in the UI. The user logs in; the server
@@ -440,6 +443,7 @@
           <h3>Agent performance</h3>
           <div id="agentPerformance"></div>
           <button type="button" class="admin-refresh" id="adminRefresh" style="margin-top:10px;">Refresh admin view</button>
+          <div class="hint" id="adminError" style="display:none; color:#b91c1c;"></div>
           <div class="hint">Admin only. Queries shown PII-masked.</div>
         </div>
       </div>
@@ -454,18 +458,34 @@
   function setToken(t) { localStorage.setItem(TOKEN_KEY, t); }
   function clearToken() { localStorage.removeItem(TOKEN_KEY); }
 
+  // options.background = true for automatic refreshes (analytics /
+  // admin panel). A 401 there must NOT clear the token or bounce to
+  // the login screen — right after an admin logs in, a transient
+  // failure would otherwise look exactly like "login did nothing".
+  // Only user-initiated actions treat 401 as "session expired".
   async function apiFetch(path, options = {}) {
-    const headers = { ...(options.headers || {}) };
+    const { background, ...fetchOptions } = options;
+    const headers = { ...(fetchOptions.headers || {}) };
     const token = getToken();
     if (token) headers["Authorization"] = "Bearer " + token;
-    if (options.body) headers["Content-Type"] = "application/json";
-    const resp = await fetch(path, { ...options, headers });
+    if (fetchOptions.body) headers["Content-Type"] = "application/json";
+    const resp = await fetch(path, { ...fetchOptions, headers });
     if (resp.status === 401) {
+      if (background) throw new Error("unauthorized-background");
       clearToken();
       showLogin();
       throw new Error("unauthorized");
     }
     return resp;
+  }
+
+  function showAdminError(show) {
+    const el = document.getElementById("adminError");
+    if (!el) return;
+    el.textContent = show
+      ? "Couldn't load admin data. Your session is still active — use Refresh admin view to retry."
+      : "";
+    el.style.display = show ? "block" : "none";
   }
 
   // ---------- screen switching ----------
@@ -679,7 +699,7 @@
   async function refreshAnalytics() {
     if (!isAdmin()) return;
     try {
-      const r = await apiFetch("/analytics");
+      const r = await apiFetch("/analytics", { background: true });
       const data = await r.json();
       const s = data.summary;
       document.getElementById("statTotal").textContent   = s.total_requests;
@@ -694,7 +714,7 @@
       Object.entries(s.by_status).forEach(([k, v]) => {
         status.innerHTML += `<div class="stat-bar">${k}<b>${v}</b></div>`;
       });
-    } catch (err) { /* already handled */ }
+    } catch (err) { showAdminError(true); }
   }
 
   // ---------- admin: unanswered queue + agent performance ----------
@@ -702,9 +722,10 @@
     if (!isAdmin()) return;
     try {
       const [overviewR, queueR] = await Promise.all([
-        apiFetch("/admin/overview"),
-        apiFetch("/admin/unanswered"),
+        apiFetch("/admin/overview", { background: true }),
+        apiFetch("/admin/unanswered", { background: true }),
       ]);
+      showAdminError(false);
       const overview = await overviewR.json();
       const queue = (await queueR.json()).unanswered || [];
       document.getElementById("unansweredCount").textContent = queue.length;
@@ -781,7 +802,7 @@
         row.appendChild(right);
         perfEl.appendChild(row);
       });
-    } catch (err) { /* already handled */ }
+    } catch (err) { showAdminError(true); }
   }
 
   document.getElementById("adminRefresh")

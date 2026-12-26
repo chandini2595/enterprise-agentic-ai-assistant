@@ -4,8 +4,9 @@ test_auth_22.py
 Tests for the session-based auth module.
 
 Interview talking point:
-"These tests prove login succeeds for valid users, fails for bad
-credentials, and that a token can be revoked via logout."
+"These tests prove login succeeds for valid users and fails for bad
+credentials. Tokens are stateless signed payloads (serverless-safe);
+logout is client-side discard, bounded by token expiry."
 """
 
 import pytest
@@ -63,10 +64,14 @@ class TestSessionLookup:
 
 class TestLogout:
 
-    def test_logout_invalidates_the_token(self):
+    def test_logout_is_stateless_client_side_discard(self):
+        # No server-side session exists to delete; logout reports the
+        # token was valid and the client discards it. The signed token
+        # itself remains valid until expiry (rotate SESSION_SECRET to
+        # revoke everything).
         token = auth_21.login("priya", "priya123")["token"]
         assert auth_21.logout(token) is True
-        assert auth_21.get_user_from_token(token) is None
+        assert auth_21.get_user_from_token(token) is not None
 
     def test_logout_of_unknown_token_returns_false(self):
         assert auth_21.logout("nope") is False
