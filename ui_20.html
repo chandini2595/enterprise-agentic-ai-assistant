@@ -9,7 +9,9 @@
     1. Page loads -> check localStorage for a session token.
     2. No token -> show login screen.
     3. Valid token -> show chat; user's name + role come from /me.
-    4. 401 on a user-initiated API call -> drop token, show login.
+    4. Workspace tabs use URL hashes (#assistant, #automation, #admin);
+       Admin is rendered only for admin roles and remains API-gated.
+    5. 401 on a user-initiated API call -> drop token, show login.
        Background admin refreshes never bounce to login; they show a
        "couldn't load, retry" note instead (a transient failure right
        after login must not look like a failed login).
@@ -63,6 +65,7 @@
       outline-offset: 2px;
     }
     .admin-only { display: none; }
+    .tab-panel[hidden] { display: none !important; }
     .hint { font-size: 11.5px; color: var(--slate-500); margin-top: 6px; line-height: 1.5; }
 
     /* ----------------------------------------------------------------
@@ -290,9 +293,11 @@
       box-shadow: 0 0 0 3px rgba(16,185,129,.18);
     }
 
-    .grid {
+    .tab-panel { min-width: 0; }
+    .automation-layout { max-width: 860px; margin: 0 auto; }
+    .admin-grid {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 368px;
+      grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
       gap: 20px;
       align-items: start;
     }
@@ -310,7 +315,6 @@
     .card-head h2 { font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
     .card-head .card-sub { font-size: 12px; color: var(--slate-500); margin-top: 2px; }
     .card-body { padding: 16px 20px 20px; }
-    .right-col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 
     /* ----------------------------------------------------------------
        Chat
@@ -489,7 +493,7 @@
     .form-area button:disabled { background: var(--slate-400); box-shadow: none; cursor: not-allowed; }
 
     /* ----------------------------------------------------------------
-       Right column: analytics, automation, admin
+       Automation and admin tabs
     ---------------------------------------------------------------- */
     .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
     .stat-card {
@@ -566,6 +570,23 @@
       padding: 12px 14px;
     }
 
+    .admin-actions {
+      display: flex; flex-wrap: wrap; gap: 8px;
+      padding-bottom: 16px;
+      margin-bottom: 4px;
+      border-bottom: 1px solid var(--slate-100);
+    }
+    .admin-action-result {
+      display: none;
+      margin-top: 14px;
+      padding: 12px 14px;
+      border: 1px solid var(--indigo-100);
+      border-radius: 12px;
+      background: var(--indigo-50);
+      color: var(--slate-700);
+      font-size: 13px; line-height: 1.6;
+    }
+    .admin-action-result:not(:empty) { display: block; }
     .admin-panel h3 {
       font-size: 13px; font-weight: 750; color: var(--slate-900);
       margin: 20px 0 10px;
@@ -682,19 +703,34 @@
        Responsive
     ---------------------------------------------------------------- */
     @media (max-width: 1120px) {
-      .grid { grid-template-columns: minmax(0, 1fr); }
+      .admin-grid { grid-template-columns: minmax(0, 1fr); }
       .chat-panel { height: 68vh; min-height: 480px; }
     }
     @media (max-width: 760px) {
       #appScreen { flex-direction: column; }
       .sidebar {
         width: auto;
-        flex-direction: row; align-items: center;
+        flex-direction: row; align-items: center; flex-wrap: wrap;
         padding: 12px 16px;
-        gap: 12px;
+        gap: 10px 12px;
       }
       .sidebar .brand { margin: 0; padding: 0; flex: 1; min-width: 0; }
-      .sidebar .brand-sub, .nav, .guardrail-note, .sidebar-spacer { display: none; }
+      .sidebar .brand-sub, .guardrail-note, .sidebar-spacer { display: none; }
+      .nav {
+        order: 3;
+        width: 100%;
+        margin-top: 2px;
+        flex-direction: row;
+        gap: 6px;
+      }
+      .nav-label { display: none; }
+      .nav a {
+        flex: 1;
+        justify-content: center;
+        padding: 8px 6px;
+        font-size: 12.5px;
+      }
+      .nav a.active { box-shadow: inset 0 -2px 0 var(--cyan-400); }
       .user-card { padding: 6px 8px 6px 6px; }
       .user-meta { display: none; }
       .content { padding: 18px 14px 24px; }
@@ -802,17 +838,20 @@
         </div>
       </div>
 
-      <nav class="nav" aria-label="Sections">
+      <nav class="nav" role="tablist" aria-label="Workspace tabs">
         <div class="nav-label">Workspace</div>
-        <a href="#chatPanel" class="active">
+        <a href="#assistant" class="active" id="navAssistant" role="tab"
+           aria-selected="true" aria-controls="tabAssistant" data-tab="assistant">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5z"/></svg>
           Assistant
         </a>
-        <a href="#automationCard">
+        <a href="#automation" id="navAutomation" role="tab"
+           aria-selected="false" aria-controls="tabAutomation" data-tab="automation">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
           Automation
         </a>
-        <a href="#adminPanel" class="admin-only">
+        <a href="#admin" class="admin-only" id="navAdmin" role="tab"
+           aria-selected="false" aria-controls="tabAdmin" data-tab="admin">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
           Admin
         </a>
@@ -838,13 +877,14 @@
     <main class="content">
       <header class="topbar">
         <div>
-          <h1>Enterprise Agentic AI Assistant</h1>
-          <div class="subtitle">HR · Legal · IT · Automation — governed multi-agent workflow</div>
+          <h1 id="pageTitle">Enterprise Agentic AI Assistant</h1>
+          <div class="subtitle" id="pageSubtitle">HR · Legal · IT · Automation — governed multi-agent workflow</div>
         </div>
         <div class="status-pill"><span class="dot"></span>LangGraph · Guardrails on</div>
       </header>
 
-      <div class="grid">
+      <div class="tab-panel" id="tabAssistant" role="tabpanel"
+           aria-labelledby="navAssistant" data-tab-panel="assistant">
         <section class="card chat-panel" id="chatPanel" aria-label="Assistant chat">
           <div id="messages" class="messages">
             <div class="empty-state" id="emptyState">
@@ -878,8 +918,6 @@
             <button type="button" class="chip" data-query="What is our NDA policy?">NDA policy</button>
             <button type="button" class="chip" data-query="I need access to SharePoint">SharePoint access request</button>
             <button type="button" class="chip" data-query="Assess automating invoice approvals, 500 times per month, 20 minutes each, 8% error rate, 3 systems">Assess automating invoice approvals</button>
-            <button type="button" class="chip admin-only" id="chipEval">Run evaluation</button>
-            <button type="button" class="chip admin-only" id="chipMetrics">Show adoption metrics</button>
           </div>
           <form id="askForm" class="form-area">
             <input id="query" placeholder="Ask a question..." required autocomplete="off" aria-label="Ask a question">
@@ -887,37 +925,11 @@
           </form>
         </section>
 
-        <div class="right-col">
-          <section class="card admin-only" aria-label="Adoption analytics">
-            <div class="card-head">
-              <div>
-                <h2>Adoption Analytics</h2>
-                <div class="card-sub">Admin only · business outcomes</div>
-              </div>
-            </div>
-            <div class="card-body">
-              <div class="stat-grid">
-                <div class="stat-card">
-                  <div class="stat-label">Total requests handled</div>
-                  <div class="stat-value" id="statTotal">0</div>
-                </div>
-                <div class="stat-card">
-                  <div class="stat-label">Est. minutes saved</div>
-                  <div class="stat-value" id="statMinutes">0</div>
-                  <div class="hint">~10 min per auto-answered ticket</div>
-                </div>
-              </div>
-              <div class="stat-block">
-                <div class="stat-label">By department</div>
-                <div id="statDept"></div>
-              </div>
-              <div class="stat-block">
-                <div class="stat-label">By status</div>
-                <div id="statStatus"></div>
-              </div>
-            </div>
-          </section>
+      </div>
 
+      <div class="tab-panel" id="tabAutomation" role="tabpanel"
+           aria-labelledby="navAutomation" data-tab-panel="automation" hidden>
+        <div class="automation-layout">
           <section class="card" id="automationCard" aria-label="Automation opportunity">
             <div class="card-head">
               <div>
@@ -952,6 +964,41 @@
               <div id="oppResult" class="opp-result"></div>
             </div>
           </section>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="tabAdmin" role="tabpanel"
+           aria-labelledby="navAdmin" data-tab-panel="admin" hidden>
+        <div class="admin-grid">
+          <section class="card admin-only" aria-label="Adoption analytics">
+            <div class="card-head">
+              <div>
+                <h2>Adoption Analytics</h2>
+                <div class="card-sub">Admin only · business outcomes</div>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="stat-grid">
+                <div class="stat-card">
+                  <div class="stat-label">Total requests handled</div>
+                  <div class="stat-value" id="statTotal">0</div>
+                </div>
+                <div class="stat-card">
+                  <div class="stat-label">Est. minutes saved</div>
+                  <div class="stat-value" id="statMinutes">0</div>
+                  <div class="hint">~10 min per auto-answered ticket</div>
+                </div>
+              </div>
+              <div class="stat-block">
+                <div class="stat-label">By department</div>
+                <div id="statDept"></div>
+              </div>
+              <div class="stat-block">
+                <div class="stat-label">By status</div>
+                <div id="statStatus"></div>
+              </div>
+            </div>
+          </section>
 
           <section class="card admin-only admin-panel" id="adminPanel" aria-label="Admin">
             <div class="card-head">
@@ -961,6 +1008,11 @@
               </div>
             </div>
             <div class="card-body">
+              <div class="admin-actions" aria-label="Admin actions">
+                <button type="button" class="chip admin-only" id="chipEval">Run evaluation</button>
+                <button type="button" class="chip admin-only" id="chipMetrics">Show adoption metrics</button>
+              </div>
+              <div id="adminActionResult" class="admin-action-result" aria-live="polite"></div>
               <h3>Unanswered requests — follow up
                 <span class="count-pill" id="unansweredCount">0</span>
               </h3>
@@ -1028,6 +1080,74 @@
     return currentUser && ADMIN_ROLES.includes(currentUser.role);
   }
 
+  const TAB_COPY = {
+    assistant: {
+      title: "Enterprise Agentic AI Assistant",
+      subtitle: "HR · Legal · IT · Automation — governed multi-agent workflow",
+    },
+    automation: {
+      title: "Automation",
+      subtitle: "Identify and score manual processes for agentic automation",
+    },
+    admin: {
+      title: "Admin",
+      subtitle: "Adoption analytics · unanswered follow-up · agent performance · tracing",
+    },
+  };
+  let activeTab = "assistant";
+
+  function tabFromHash() {
+    const raw = window.location.hash.replace(/^#/, "").toLowerCase();
+    return Object.prototype.hasOwnProperty.call(TAB_COPY, raw) ? raw : "assistant";
+  }
+
+  function activateTab(tab, options = {}) {
+    if (!Object.prototype.hasOwnProperty.call(TAB_COPY, tab)) tab = "assistant";
+    if (tab === "admin" && !isAdmin()) tab = "assistant";
+    activeTab = tab;
+
+    document.querySelectorAll("[data-tab-panel]").forEach(panel => {
+      panel.hidden = panel.dataset.tabPanel !== tab;
+    });
+    document.querySelectorAll(".nav a[data-tab]").forEach(link => {
+      const selected = link.dataset.tab === tab;
+      link.classList.toggle("active", selected);
+      link.setAttribute("aria-selected", selected ? "true" : "false");
+    });
+
+    document.getElementById("pageTitle").textContent = TAB_COPY[tab].title;
+    document.getElementById("pageSubtitle").textContent = TAB_COPY[tab].subtitle;
+
+    if (options.updateHash && window.location.hash !== "#" + tab) {
+      const url = "#" + tab;
+      if (options.replace) history.replaceState(null, "", url);
+      else history.pushState(null, "", url);
+    }
+
+    if (tab === "admin" && isAdmin()) {
+      refreshAnalytics();
+      refreshAdmin();
+    }
+    if (tab === "assistant" && options.focusQuery) {
+      document.getElementById("query").focus();
+    }
+  }
+
+  document.querySelectorAll(".nav a[data-tab]").forEach(link => {
+    link.addEventListener("click", (e) => {
+      e.preventDefault();
+      activateTab(link.dataset.tab, {
+        updateHash: true,
+        focusQuery: link.dataset.tab === "assistant",
+      });
+    });
+  });
+
+  window.addEventListener("hashchange", () => {
+    if (!currentUser) return;
+    activateTab(tabFromHash(), { updateHash: true, replace: true });
+  });
+
   function showApp(user) {
     currentUser = user;
     document.getElementById("loginScreen").style.display = "none";
@@ -1037,14 +1157,23 @@
     document.getElementById("userInitials").textContent =
       (user.name || "?").split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase();
     // Monitoring/evaluation/unanswered data is admin-only: employees
-    // and managers get a clean chat + opportunity form.
+    // and managers never see the Admin tab. The API also returns 403.
     document.querySelectorAll(".admin-only").forEach(el => {
       el.style.display = isAdmin()
-        ? (el.classList.contains("chip") ? "inline-block" : "block")
+        ? (el.classList.contains("chip")
+            ? "inline-block"
+            : (el.tagName === "A" ? "flex" : "block"))
         : "none";
     });
-    document.getElementById("query").focus();
-    if (isAdmin()) { refreshAnalytics(); refreshAdmin(); }
+    activateTab(tabFromHash(), {
+      updateHash: true,
+      replace: true,
+      focusQuery: true,
+    });
+    if (isAdmin() && activeTab !== "admin") {
+      refreshAnalytics();
+      refreshAdmin();
+    }
   }
 
   // ---------- login ----------
@@ -1088,6 +1217,8 @@
   document.getElementById("logoutBtn").addEventListener("click", async () => {
     try { await apiFetch("/logout", { method: "POST" }); } catch {}
     clearToken();
+    currentUser = null;
+    history.replaceState(null, "", "#assistant");
     showLogin();
   });
 
@@ -1182,35 +1313,51 @@
   });
 
   document.getElementById("chipEval").addEventListener("click", async () => {
+    const resultEl = document.getElementById("adminActionResult");
+    resultEl.textContent = "Running evaluation…";
     addMessage("user", "Run evaluation");
     try {
       const r = await apiFetch("/eval");
       const d = await r.json();
       const cats = Object.entries(d.by_category)
         .map(([k, v]) => `${k}: ${v.passed}/${v.total}`).join(" · ");
-      addMessage("bot",
+      const message =
         `Evaluation: ${d.passed}/${d.total} golden cases passed ` +
         `(${Math.round(d.pass_rate * 100)}%). ${cats}.` +
-        (d.failures.length ? ` Failures: ${d.failures.map(f => f.id).join(", ")}` : " No failures."));
+        (d.failures.length ? ` Failures: ${d.failures.map(f => f.id).join(", ")}` : " No failures.");
+      resultEl.textContent = message;
+      addMessage("bot", message);
+      refreshAnalytics();
+      refreshAdmin();
     } catch (err) {
-      if (err.message !== "unauthorized") addMessage("bot denied", "Eval failed: " + err.message);
+      if (err.message !== "unauthorized") {
+        resultEl.textContent = "Eval failed: " + err.message;
+        addMessage("bot denied", "Eval failed: " + err.message);
+      }
     }
   });
 
   document.getElementById("chipMetrics").addEventListener("click", async () => {
+    const resultEl = document.getElementById("adminActionResult");
+    resultEl.textContent = "Loading adoption metrics…";
     addMessage("user", "Show adoption metrics");
     try {
       const r = await apiFetch("/analytics");
       const s = (await r.json()).summary;
       const dept = Object.entries(s.by_department)
         .map(([k, v]) => `${k}: ${v}`).join(" · ") || "none yet";
-      addMessage("bot",
+      const message =
         `Adoption: ${s.total_requests} total requests (${dept}). ` +
         `Estimated minutes saved: ${s.estimated_minutes_saved} ` +
-        `(estimate: ~10 min per auto-answered request).`);
+        `(estimate: ~10 min per auto-answered request).`;
+      resultEl.textContent = message;
+      addMessage("bot", message);
       if (isAdmin()) refreshAnalytics();
     } catch (err) {
-      if (err.message !== "unauthorized") addMessage("bot denied", "Metrics failed: " + err.message);
+      if (err.message !== "unauthorized") {
+        resultEl.textContent = "Metrics failed: " + err.message;
+        addMessage("bot denied", "Metrics failed: " + err.message);
+      }
     }
   });
 
@@ -1398,7 +1545,10 @@
   }
 
   document.getElementById("adminRefresh")
-    .addEventListener("click", refreshAdmin);
+    .addEventListener("click", () => {
+      refreshAnalytics();
+      refreshAdmin();
+    });
 
   // ---------- boot ----------
   async function boot() {

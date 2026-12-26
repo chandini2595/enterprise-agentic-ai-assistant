@@ -79,8 +79,9 @@ every answer carries an auditable **trace** of how it was produced.
   low-confidence counts, success rate, and average/p95 latency for admins
 - **Adoption analytics** — requests, denials, and estimated minutes saved
   (estimate: ~10 minutes per auto-answered request)
-- **FastAPI + chat UI** — one process serves the API, Swagger docs, and the UI,
-  with suggestion chips for the key demo flows
+- **FastAPI + tabbed UI** — one process serves the API, Swagger docs, and the
+  single-file UI with Assistant, Automation, and admin-only Admin tabs
+  (`#assistant`, `#automation`, `#admin`)
 
 ## Demo scenarios
 
@@ -89,10 +90,11 @@ every answer carries an auditable **trace** of how it was produced.
 3. **IT access with approval** — "I need access to SharePoint", then approve
    the ticket as the IT admin
 4. **Automation assessment** — "Assess automating invoice approvals" or use
-   the Automation opportunity form in the side panel
-5. **Evaluation** — log in as an admin; "Run evaluation" chip: 27/27 golden cases
+   the Automation opportunity form in the Automation tab
+5. **Evaluation** — log in as an admin and open the Admin tab; "Run
+   evaluation": 27/27 golden cases
 6. **Admin follow-up** — as an employee ask something unanswerable (e.g.
-   "what is our policy"), then log in as an admin: the Admin panel lists you
+   "what is our policy"), then log in as an admin: the Admin tab lists you
    in the unanswered queue with the masked question and reason; resolve it
    after follow-up. Agent performance and adoption metrics are admin-only
 7. **Safety refusal** — ask for another employee's salary; refused before
@@ -174,7 +176,7 @@ Setup (free Developer plan, 5,000 traces/month):
    (the default). Locally, export the same variables in your shell.
 4. Redeploy (Vercel) or restart (local), ask the assistant a question,
    and open the project in LangSmith — traces appear within seconds.
-5. Verify in-app: log in as an admin; the Admin panel shows
+5. Verify in-app: log in as an admin and open the Admin tab; it shows
    “Agent tracing: LangSmith enabled — project …” with a link
    (backed by admin-only `GET /admin/tracing`, which reports
    enabled/project/endpoint-host but never the key).
@@ -186,7 +188,7 @@ Troubleshooting — “enabled but Waiting for traces…”:
   `aws.smith.langchain.com`), also set
   `LANGSMITH_ENDPOINT=https://aws.api.smith.langchain.com` (EU:
   `https://eu.api.smith.langchain.com`). The app mirrors it to the
-  legacy `LANGCHAIN_ENDPOINT`; the Admin panel shows the endpoint
+  legacy `LANGCHAIN_ENDPOINT`; the Admin tab shows the endpoint
   host in use.
 - **Serverless flush:** the SDK uploads from a background queue, and
   Vercel can freeze the function once the response returns, stranding
@@ -230,7 +232,7 @@ visible so the trace tree is useful in a walkthrough.
 | `llm_client_5.py` | LLM wrapper (mock + OpenAI) |
 | `analytics_9.py` | Adoption metrics, agent performance, unanswered queue |
 | `tracing_35.py` | LangSmith agent tracing: env gating, status, input redaction |
-| `ui_20.html` | Enterprise SaaS-style UI (single file, no CDNs): sidebar shell, chat with chips + trace timeline, automation opportunity form, adoption analytics, admin queue/performance/tracing cards |
+| `ui_20.html` | Enterprise SaaS-style UI (single file, no CDNs): sidebar tabs for Assistant (chat + trace timeline), Automation (opportunity form), and admin-only Admin (analytics, evaluation/metrics actions, unanswered queue, agent performance, tracing) |
 
 ## Run locally
 
