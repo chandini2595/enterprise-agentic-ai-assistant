@@ -27,7 +27,7 @@ every answer carries an auditable **trace** of how it was produced.
 | **Identify opportunity** | Automation agent + `POST /opportunities` score a process (volume, minutes, error rate, systems) into hours saved, a 0–100 priority score, and a recommendation band |
 | **Design** | LangGraph `StateGraph` orchestrator + specialist agent nodes with structured tool schemas; human-in-the-loop controls designed in, not bolted on |
 | **Integrate** | Connectors for Workday (HR data), ServiceNow (tickets/approvals), SharePoint (documents/access), with `GET /integrations` health checks |
-| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 233-test pytest suite |
+| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 239-test pytest suite |
 | **Deploy** | FastAPI service + chat UI, deployed on Vercel; Docker image included |
 | **Monitor** | Admin-only monitoring: adoption analytics, per-agent performance, and an unanswered-request queue so admins can follow up with people who got no answer |
 | **Responsible AI** | PII masking before the LLM, RBAC by role, cross-employee data guard, least-privilege connectors, human approval for writes, full answer trace |
@@ -243,6 +243,13 @@ production would use a shared store plus websockets/push instead of
 polling. Universal generic requests and employee notifications use the
 same in-memory + 30s-polling model; production would persist them in
 Postgres/Redis and deliver via websockets/push plus email/Teams.
+To soften per-instance demo fragility without an external service,
+the UI retries background notification/request loads once and merges
+the server's own just-submitted request response into "My requests"
+(labeled "submitted this session — waiting to sync") until the
+server list contains it; the server copy always wins. The real fix
+remains a shared store (e.g. Upstash Redis) — there is no session
+affinity guarantee on Vercel serverless.
 
 ## Architecture
 
@@ -368,7 +375,7 @@ against mock connectors and a mock LLM by default.
 ## Run tests and evaluation
 
 ```bash
-pytest -q        # 233 tests
+pytest -q        # 239 tests
 ```
 
 Or, once logged in as an admin, open `GET /eval` for the golden-case harness result.

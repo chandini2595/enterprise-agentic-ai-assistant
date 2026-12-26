@@ -1947,6 +1947,22 @@
     return resp;
   }
 
+  // Background GETs retry once after a short pause: on serverless a
+  // transient instance/network failure should not surface as a
+  // permanent "couldn't load" card. 401s are not retried.
+  async function apiFetchWithRetry(path, options = {}) {
+    try {
+      const resp = await apiFetch(path, options);
+      if (resp.ok || resp.status < 500) return resp;
+      throw new Error("retryable-" + resp.status);
+    } catch (err) {
+      if (err.message === "unauthorized-background" ||
+          err.message === "unauthorized") throw err;
+      await new Promise(resolve => setTimeout(resolve, 700));
+      return apiFetch(path, options);
+    }
+  }
+
   function showAdminError(show) {
     const el = document.getElementById("adminError");
     if (!el) return;
@@ -1958,14 +1974,16 @@
 
   // ---------- screen switching ----------
   function showLogin() {
+    // Switch screens first: logout must never be trapped by a badge
+    // or toast error (a recursive title helper once did exactly that).
+    document.getElementById("loginScreen").style.display = "flex";
+    document.getElementById("appScreen").style.display   = "none";
     stopAttentionPolling();
     taskAttentionCount = 0;
     notificationAttentionCount = 0;
     updateTaskBadge(0);
     updateNotificationBadge(0);
     hideTaskToast();
-    document.getElementById("loginScreen").style.display = "flex";
-    document.getElementById("appScreen").style.display   = "none";
   }
   const ADMIN_ROLES = ["hr_admin", "legal_admin", "it_admin"];
   const TASK_ROLES = ["manager", "hr_admin", "legal_admin", "it_admin"];
@@ -2120,8 +2138,6 @@
     knownNotificationIds = new Set();
     taskAttentionCount = 0;
     notificationAttentionCount = 0;
-    updateTaskBadge(0);
-    updateNotificationBadge(0);
     activateTab(tabFromHash(), {
       updateHash: true,
       replace: true,
@@ -2129,6 +2145,10 @@
     });
     refreshLeave();
     startAttentionPolling();
+    // Badge resets last (synchronous, so polling fetches still win):
+    // a badge error must not block tab activation or polling.
+    updateTaskBadge(0);
+    updateNotificationBadge(0);
     if (isAdmin() && activeTab !== "admin" && activeTab !== "tracing") {
       refreshAnalytics();
       refreshAdmin();
@@ -2183,6 +2203,7 @@
     knownNotificationIds = new Set();
     currentTasks = [];
     currentNotifications = [];
+    try { sessionStorage.removeItem(LOCAL_REQUESTS_KEY); } catch {}
     history.replaceState(null, "", "#assistant");
     showLogin();
   });
@@ -2577,7 +2598,45 @@
     return String(status || "pending").replace(/_/g, " ");
   }
 
-  function renderMyRequests(requests) {
+  // Serverless instances do not share the in-memory request store,
+  // so a just-submitted request can briefly be missing from
+  // /requests/mine when the GET lands on another instance. Remember
+  // the server's own POST response for this browser session and
+  // merge it in (labeled as syncing) until the server list contains
+  // it. This is real submitted data, never fabricated status: the
+  // server copy replaces it as soon as it is visible.
+  const LOCAL_REQUESTS_KEY = "ea_local_requests";
+  function rememberSubmittedRequest(req) {
+    if (!req || !req.id || !currentUser) return;
+    try {
+      const all = JSON.parse(
+        sessionStorage.getItem(LOCAL_REQUESTS_KEY) || "{}");
+      const mine = (all[currentUser.employee_id] || [])
+        .filter(item => item.id !== req.id);
+      mine.unshift(req);
+      all[currentUser.employee_id] = mine.slice(0, 10);
+      sessionStorage.setItem(LOCAL_REQUESTS_KEY, JSON.stringify(all));
+    } catch (err) { /* session storage unavailable: server list only */ }
+  }
+  function locallySubmittedRequests(serverRequests) {
+    if (!currentUser) return [];
+    try {
+      const all = JSON.parse(
+        sessionStorage.getItem(LOCAL_REQUESTS_KEY) || "{}");
+      const serverIds = new Set(serverRequests.map(req => req.id));
+      return (all[currentUser.employee_id] || [])
+        .filter(req => req && req.id && !serverIds.has(req.id))
+        .map(req => ({ ...req, _localOnly: true }));
+    } catch (err) {
+      return [];
+    }
+  }
+
+  function renderMyRequests(serverRequests) {
+    const requests = [
+      ...serverRequests,
+      ...locallySubmittedRequests(serverRequests),
+    ];
     const listEl = document.getElementById("myRequestsList");
     listEl.innerHTML = "";
     if (!requests.length) {
@@ -2624,7 +2683,9 @@
         `${req.id || ""} · routed to ${req.routed_to || "approver"} · ` +
         `${formatTaskAge(req.created_at)}` +
         (req.decided_by ? ` · decided by ${req.decided_by}` : "") +
-        (req.decision_note ? ` · ${req.decision_note}` : "");
+        (req.decision_note ? ` · ${req.decision_note}` : "") +
+        (req._localOnly
+          ? " · submitted this session — waiting to sync" : "");
       card.appendChild(meta);
       listEl.appendChild(card);
     });
@@ -2633,7 +2694,7 @@
   async function refreshMyRequests() {
     if (!currentUser) return null;
     try {
-      const resp = await apiFetch("/requests/mine", { background: true });
+      const resp = await apiFetchWithRetry("/requests/mine", { background: true });
       if (!resp.ok) throw new Error("my-requests-load-failed");
       const data = await resp.json();
       renderMyRequests(Array.isArray(data.requests) ? data.requests : []);
@@ -2650,7 +2711,9 @@
 
   function updateAttentionTitle() {
     const count = taskAttentionCount + notificationAttentionCount;
-    updateAttentionTitle();
+    document.title = count > 0
+      ? `(${count}) ${BASE_DOCUMENT_TITLE}`
+      : BASE_DOCUMENT_TITLE;
   }
 
   function updateNotificationBadge(count) {
@@ -2720,7 +2783,7 @@
     if (notificationsRefreshInFlight) return notificationsRefreshInFlight;
     notificationsRefreshInFlight = (async () => {
       try {
-        const resp = await apiFetch("/notifications", { background: true });
+        const resp = await apiFetchWithRetry("/notifications", { background: true });
         if (!resp.ok) throw new Error("notifications-load-failed");
         const data = await resp.json();
         const items = Array.isArray(data.notifications)
@@ -2738,8 +2801,8 @@
         notificationUnreadCount = unread;
         knownNotificationIds = new Set(items.map(item => item.id));
         lastNotificationUnreadCount = unread;
-        updateNotificationBadge(unread);
         renderNotifications();
+        updateNotificationBadge(unread);
         document.getElementById("notificationsError").style.display = "none";
         if (shouldNotify) {
           showAttentionToast({
@@ -2782,8 +2845,8 @@
       knownNotificationIds = new Set(
         currentNotifications.map(item => item.id)
       );
-      updateNotificationBadge(notificationUnreadCount);
       renderNotifications();
+      updateNotificationBadge(notificationUnreadCount);
       return data;
     } catch (err) {
       return null;
@@ -2837,6 +2900,7 @@
             "Request was not created. Check the details and try again.";
           errorEl.style.display = "block";
         } else {
+          rememberSubmittedRequest(data.request);
           resultEl.textContent = data.message || "Request submitted.";
           document.getElementById("requestTitle").value = "";
           document.getElementById("requestDetails").value = "";
@@ -2876,9 +2940,7 @@
         count === 1 ? "1 pending task" : `${count} pending tasks`
       );
     }
-    document.title = count > 0
-      ? `(${count}) ${BASE_DOCUMENT_TITLE}`
-      : BASE_DOCUMENT_TITLE;
+    updateAttentionTitle();
   }
 
   function hideTaskToast() {
