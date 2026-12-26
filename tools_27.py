@@ -27,7 +27,11 @@ except Exception:  # pragma: no cover - langsmith absent
         return wrap
 from approvals_23 import create_approval
 from knowledge_base_2 import search_kb
-from requests_40 import notify_leave_decision
+from requests_40 import (
+    RequestValidationError,
+    create_universal_request,
+    notify_leave_decision,
+)
 from workday_connector_6 import (
     LeaveAuthorizationError,
     LeaveRequestError,
@@ -131,6 +135,22 @@ def _lookup_policy(department: str, query: str) -> dict:
         "answer": hit,
         "source": "Deterministic policy lookup (curated knowledge base)",
     }
+
+
+def _create_routed_request(
+    user: dict, request_type: str, title: str, details: str
+) -> dict:
+    """Create a routed HR/Legal/Automation/General request from chat."""
+    try:
+        return create_universal_request(
+            user,
+            request_type=request_type,
+            title=title,
+            details=details,
+            source="Assistant chat",
+        )
+    except RequestValidationError as e:
+        raise ToolError(str(e))
 
 
 def _create_access_ticket(user: dict, resource: str) -> dict:
@@ -338,6 +358,24 @@ TOOLS: dict[str, dict] = {
             ["department", "query"],
         ),
         "handler": _lookup_policy,
+    },
+    "create_routed_request": {
+        "name": "create_routed_request",
+        "description": (
+            "Create a routed HR help, Legal help, Automation idea, or "
+            "General request (REQ record) for the responsible admin "
+            "queue in Tasks. Title/details are PII-masked on store."
+        ),
+        "input_schema": _schema(
+            {
+                "user": {"type": "object"},
+                "request_type": {"type": "string"},
+                "title": {"type": "string"},
+                "details": {"type": "string"},
+            },
+            ["user", "request_type", "title", "details"],
+        ),
+        "handler": _create_routed_request,
     },
     "create_access_ticket": {
         "name": "create_access_ticket",

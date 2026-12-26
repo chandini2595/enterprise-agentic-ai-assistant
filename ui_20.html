@@ -519,81 +519,8 @@
     .form-area button:hover { filter: brightness(1.08); }
     .form-area button:disabled { background: var(--slate-400); box-shadow: none; cursor: not-allowed; }
 
-    /* ----------------------------------------------------------------
-       Assistant layout + HR leave workflow cards
-    ---------------------------------------------------------------- */
-    .assistant-layout {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) 340px;
-      gap: 20px;
-      align-items: start;
-    }
-    .leave-column { display: grid; gap: 20px; min-width: 0; }
-    .leave-balance-row {
-      display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
-    }
-    .leave-balance-value {
-      font-size: 34px; font-weight: 800; letter-spacing: -.02em;
-      color: var(--slate-900);
-    }
-    .leave-balance-unit { color: var(--slate-500); font-size: 13px; font-weight: 650; }
-    .leave-manager { margin-top: 4px; color: var(--slate-500); font-size: 12.5px; }
-    .leave-list { display: grid; gap: 10px; margin-top: 14px; }
-    .leave-item {
-      border: 1px solid var(--slate-200);
-      border-left: 4px solid var(--slate-400);
-      border-radius: 12px;
-      padding: 11px 13px;
-      background: #fff;
-      font-size: 12.5px; color: var(--slate-700); line-height: 1.55;
-    }
-    .leave-item.leave-pending { border-left-color: #f59e0b; background: #fffdf5; }
-    .leave-item.leave-approved { border-left-color: #10b981; background: #f7fef9; }
-    .leave-item.leave-rejected { border-left-color: #ef4444; background: #fffafa; }
-    .leave-item-head {
-      display: flex; align-items: center; justify-content: space-between;
-      gap: 8px; font-weight: 750; color: var(--slate-900);
-    }
-    .leave-status {
-      flex: none; padding: 3px 9px; border-radius: 999px;
-      font-size: 10px; font-weight: 800;
-      text-transform: uppercase; letter-spacing: .04em;
-      background: var(--slate-100); color: var(--slate-700);
-    }
-    .leave-status.pending { background: var(--amber-100); color: var(--amber-700); }
-    .leave-status.approved { background: var(--green-100); color: var(--green-700); }
-    .leave-status.rejected { background: var(--red-100); color: var(--red-700); }
-    .leave-meta { color: var(--slate-500); margin-top: 3px; }
-    .leave-actions { display: flex; gap: 8px; margin-top: 10px; }
-    .leave-actions button {
-      flex: 1; padding: 8px 10px; border-radius: 9px;
-      font-size: 12.5px; font-weight: 750; cursor: pointer;
-      transition: filter .15s, background .15s;
-    }
-    .leave-approve-btn {
-      border: none; color: #fff;
-      background: linear-gradient(135deg, var(--indigo-600), var(--violet-600));
-      box-shadow: 0 8px 16px -10px rgba(79,70,229,.8);
-    }
-    .leave-approve-btn:hover { filter: brightness(1.08); }
-    .leave-reject-btn {
-      background: #fff; color: var(--red-700);
-      border: 1px solid #fecaca;
-    }
-    .leave-reject-btn:hover { background: var(--red-50); }
-    .leave-actions button:disabled { opacity: .55; cursor: not-allowed; }
-    .leave-empty {
-      border: 1px dashed var(--slate-200); border-radius: 12px;
-      padding: 12px 14px; color: var(--slate-500);
-      font-size: 12.5px; line-height: 1.55; background: #fbfcfe;
-    }
-    .leave-refresh-btn {
-      border: 1px solid #c7d2fe; background: var(--indigo-50);
-      color: var(--indigo-700); border-radius: 999px;
-      padding: 6px 12px; font-size: 12px; font-weight: 750; cursor: pointer;
-    }
-    .leave-refresh-btn:hover { background: var(--indigo-100); }
-    .leave-error { color: var(--red-700); font-weight: 600; }
+    /* Assistant: chat only — leave lives in Requests/Tasks */
+    .assistant-layout { max-width: 980px; margin: 0 auto; min-width: 0; }
 
     /* ----------------------------------------------------------------
        Automation and admin tabs
@@ -804,7 +731,7 @@
 
 
     /* ----------------------------------------------------------------
-       Requests tab (everyone) + notifications
+       Requests tab (tracking only) + notifications
     ---------------------------------------------------------------- */
     .topbar-actions { display: flex; align-items: center; gap: 10px; flex: none; }
     .notification-bell {
@@ -825,7 +752,7 @@
     .notification-badge[hidden] { display: none !important; }
     .requests-layout {
       max-width: 1120px; margin: 0 auto;
-      display: grid; grid-template-columns: minmax(320px, 440px) minmax(0, 1fr);
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 20px; align-items: start;
     }
     .requests-hero {
@@ -843,45 +770,6 @@
     }
     .requests-hero h2 { margin-top: 8px; font-size: 26px; line-height: 1.15; letter-spacing: -.02em; }
     .requests-hero-copy { max-width: 760px; margin-top: 9px; color: var(--slate-300); font-size: 14px; line-height: 1.65; }
-    .request-form label {
-      display: block; margin: 14px 0 6px;
-      font-size: 11px; font-weight: 750; color: var(--slate-700);
-      text-transform: uppercase; letter-spacing: .05em;
-    }
-    .request-form label:first-child { margin-top: 0; }
-    .request-form input, .request-form select, .request-form textarea {
-      width: 100%; padding: 10px 12px;
-      border: 1px solid var(--slate-200); border-radius: 10px;
-      background: #fbfcfe; color: var(--slate-900); font-size: 13.5px;
-    }
-    .request-form textarea { min-height: 104px; resize: vertical; line-height: 1.55; }
-    .request-form input:focus, .request-form select:focus, .request-form textarea:focus {
-      border-color: var(--indigo-600);
-      box-shadow: 0 0 0 3px rgba(79,70,229,.16); outline: none;
-    }
-    .request-date-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .request-route-hint {
-      margin-top: 14px; padding: 11px 13px; border-radius: 11px;
-      border: 1px solid var(--indigo-100); background: var(--indigo-50);
-      color: var(--slate-700); font-size: 12.5px; line-height: 1.6;
-    }
-    .request-submit-btn {
-      width: 100%; margin-top: 16px; padding: 12px; border: none;
-      border-radius: 10px; color: #fff; cursor: pointer;
-      background: linear-gradient(135deg, var(--indigo-600), var(--violet-600));
-      box-shadow: 0 8px 16px -8px rgba(79,70,229,.7);
-      font-size: 14px; font-weight: 750;
-    }
-    .request-submit-btn:hover { filter: brightness(1.08); }
-    .request-submit-btn:disabled { opacity: .6; cursor: not-allowed; }
-    .request-result, .request-error {
-      display: none; margin-top: 14px; padding: 12px 14px;
-      border-radius: 12px; font-size: 13px; line-height: 1.6;
-    }
-    .request-result:not(:empty) {
-      display: block; border: 1px solid #a7f3d0;
-      background: #ecfdf5; color: var(--green-700); font-weight: 650;
-    }
     .request-error {
       border: 1px solid #fecaca; background: var(--red-50);
       color: var(--red-700); font-weight: 650;
@@ -1258,7 +1146,6 @@
       .admin-grid { grid-template-columns: minmax(0, 1fr); }
       .requests-layout { grid-template-columns: minmax(0, 1fr); }
       .requests-hero { grid-column: auto; }
-      .assistant-layout { grid-template-columns: minmax(0, 1fr); }
       .chat-panel { height: 68vh; min-height: 480px; }
     }
     @media (max-width: 760px) {
@@ -1292,7 +1179,6 @@
         padding: 0 5px; font-size: 10px; line-height: 18px;
       }
       .tasks-hero .card-body, .requests-hero .card-body { padding: 20px; }
-      .request-date-grid { grid-template-columns: minmax(0, 1fr); }
       .topbar-actions { width: 100%; justify-content: space-between; }
       .tasks-hero-top { flex-direction: column; }
       .tasks-refresh-btn { margin-left: 0; }
@@ -1516,7 +1402,9 @@
             <button type="button" class="chip" data-query="How many leave days do I have left?">Leave balance</button>
             <button type="button" class="chip" data-query="Request leave from 2026-12-29 to 2027-01-02">Request leave</button>
             <button type="button" class="chip" data-query="What is the status of my leave requests?">My leave requests</button>
-            <button type="button" class="chip" data-query="What is our NDA policy?">NDA policy</button>
+            <button type="button" class="chip" data-query="I need HR help with benefits enrollment">HR help request</button>
+            <button type="button" class="chip" data-query="Raise a legal request about contract review">Legal help request</button>
+            <button type="button" class="chip" data-query="Automation idea: automate invoice approvals">Automation idea</button>
             <button type="button" class="chip" data-query="I need access to SharePoint">SharePoint access request</button>
             <button type="button" class="chip" data-query="Assess automating invoice approvals, 500 times per month, 20 minutes each, 8% error rate, 3 systems">Assess automating invoice approvals</button>
           </div>
@@ -1526,51 +1414,6 @@
           </form>
         </section>
 
-        <div class="leave-column">
-          <section class="card" id="myLeaveCard" aria-label="My leave">
-            <div class="card-head">
-              <div>
-                <h2>My leave</h2>
-                <div class="card-sub">Balance and requests · mock Workday</div>
-              </div>
-              <button type="button" class="leave-refresh-btn" id="leaveRefresh">Refresh</button>
-            </div>
-            <div class="card-body">
-              <div class="leave-balance-row">
-                <span class="leave-balance-value" id="leaveBalanceValue">—</span>
-                <span class="leave-balance-unit">days available</span>
-              </div>
-              <div class="leave-manager" id="leaveManager">Manager: —</div>
-              <div class="leave-list" id="myLeaveRequests"></div>
-              <div class="hint" id="leaveHint">
-                Try in chat: &ldquo;Request leave from 2026-12-29 to
-                2027-01-02&rdquo;. Eligibility is checked first; your
-                manager must approve before Workday is updated.
-              </div>
-              <div class="hint leave-error" id="leaveError" style="display:none;"></div>
-            </div>
-          </section>
-
-          <section class="card approver-only" id="leaveApprovalsCard"
-                   aria-label="Leave approvals" style="display:none;">
-            <div class="card-head">
-              <div>
-                <h2>Leave approvals
-                  <span class="count-pill" id="leaveApprovalCount">0</span>
-                </h2>
-                <div class="card-sub">Manager / HR admin · human-in-the-loop</div>
-              </div>
-            </div>
-            <div class="card-body">
-              <div class="leave-list" id="leaveApprovals" style="margin-top:0;"></div>
-              <div class="hint">
-                Approval deducts the mock Workday balance exactly once
-                and notifies the employee (mock email/Teams).
-              </div>
-              <div class="hint leave-error" id="leaveApprovalError" style="display:none;"></div>
-            </div>
-          </section>
-        </div>
        </div>
       </div>
 
@@ -1580,65 +1423,20 @@
         <div class="requests-layout">
           <section class="card requests-hero" aria-label="Universal requests">
             <div class="card-body">
-              <div class="requests-eyebrow">For everyone</div>
-              <h2>Raise a request</h2>
+              <div class="requests-eyebrow">Tracking only</div>
+              <h2>Track your requests</h2>
               <p class="requests-hero-copy">
-                Anyone can raise leave, IT access, HR, Legal, automation,
-                or general requests. Each type is routed to the right
-                approver, tracked under My requests, and you are notified
-                when a decision is made.
+                Raise requests in the Assistant chat — for example
+                &ldquo;I need HR help with benefits enrollment&rdquo;,
+                &ldquo;Raise a legal request about contract review&rdquo;,
+                or &ldquo;Automation idea: automate invoice
+                approvals&rdquo;. They are routed to the right approver
+                automatically; track status and decisions here.
               </p>
             </div>
           </section>
 
-          <section class="card" aria-label="Raise a request">
-            <div class="card-head">
-              <div>
-                <h2>New request</h2>
-                <div class="card-sub">Routed automatically by type · PII-masked on store</div>
-              </div>
-            </div>
-            <div class="card-body">
-              <form id="requestForm" class="request-form">
-                <label for="requestType">Request type</label>
-                <select id="requestType" required>
-                  <option value="leave">Leave</option>
-                  <option value="it_access">IT access</option>
-                  <option value="hr">HR help</option>
-                  <option value="legal">Legal help</option>
-                  <option value="automation">Automation idea</option>
-                  <option value="general" selected>General</option>
-                </select>
-
-                <div id="requestLeaveDates" hidden>
-                  <div class="request-date-grid">
-                    <div>
-                      <label for="requestStartDate">Start date</label>
-                      <input id="requestStartDate" type="date">
-                    </div>
-                    <div>
-                      <label for="requestEndDate">End date</label>
-                      <input id="requestEndDate" type="date">
-                    </div>
-                  </div>
-                </div>
-
-                <label for="requestTitle" id="requestTitleLabel">Title</label>
-                <input id="requestTitle" placeholder="What do you need?" autocomplete="off">
-
-                <label for="requestDetails" id="requestDetailsLabel">Details</label>
-                <textarea id="requestDetails" placeholder="Add context for the approver. Do not include passwords or sensitive personal data."></textarea>
-
-                <div class="request-route-hint" id="requestRouteHint"></div>
-                <button type="submit" class="request-submit-btn" id="requestSubmit">Submit request</button>
-                <div class="request-result" id="requestResult" aria-live="polite"></div>
-                <div class="request-error" id="requestError" style="display:none;"></div>
-              </form>
-            </div>
-          </section>
-
-          <div>
-            <section class="card" aria-label="Notifications" style="margin-bottom:20px;">
+            <section class="card" aria-label="Notifications">
               <div class="card-head">
                 <div>
                   <h2>Notifications
@@ -1667,7 +1465,6 @@
                 <div class="hint request-error" id="myRequestsError" style="display:none;"></div>
               </div>
             </section>
-          </div>
         </div>
       </div>
 
@@ -2013,10 +1810,6 @@
   function canViewTasks() {
     return currentUser && TASK_ROLES.includes(currentUser.role);
   }
-  function canApproveLeave() {
-    return currentUser &&
-      (currentUser.role === "manager" || currentUser.role === "hr_admin");
-  }
 
   const TAB_COPY = {
     assistant: {
@@ -2025,7 +1818,7 @@
     },
     requests: {
       title: "Requests",
-      subtitle: "Raise leave, IT access, HR, Legal, automation, or general requests",
+      subtitle: "Track requests you raised in Assistant",
     },
     automation: {
       title: "Automation",
@@ -2089,7 +1882,6 @@
       refreshTracing();
     }
     if (tab === "assistant") {
-      refreshLeave();
       if (options.focusQuery) document.getElementById("query").focus();
     }
   }
@@ -2126,9 +1918,6 @@
             : (el.tagName === "A" ? "flex" : "block"))
         : "none";
     });
-    document.querySelectorAll(".approver-only").forEach(el => {
-      el.style.display = canApproveLeave() ? "block" : "none";
-    });
     document.querySelectorAll(".tasks-only").forEach(el => {
       el.style.display = canViewTasks() ? "flex" : "none";
     });
@@ -2143,7 +1932,6 @@
       replace: true,
       focusQuery: true,
     });
-    refreshLeave();
     startAttentionPolling();
     // Badge resets last (synchronous, so polling fetches still win):
     // a badge error must not block tab activation or polling.
@@ -2274,7 +2062,7 @@
       addMessage(
         data.status === "denied" ? "bot denied" : "bot",
         data.answer, badges.join(""), data.trace, data.latency_ms);
-      refreshLeave();
+      rememberChatRequest(query, data.answer);
       refreshMyRequests();
       refreshNotifications();
       if (canViewTasks()) refreshTasks();
@@ -2377,223 +2165,7 @@
     }
   });
 
-  // ---------- HR leave workflow ----------
-  function leaveItem(req, options = {}) {
-    const item = document.createElement("div");
-    const status = ["pending", "approved", "rejected"].includes(req.status)
-      ? req.status : "pending";
-    item.className = "leave-item leave-" + status;
-    const head = document.createElement("div");
-    head.className = "leave-item-head";
-    const title = document.createElement("span");
-    title.textContent = options.showEmployee
-      ? `${req.employee_name} · ${req.id}`
-      : req.id;
-    const pill = document.createElement("span");
-    pill.className = "leave-status " + status;
-    pill.textContent = status;
-    head.appendChild(title);
-    head.appendChild(pill);
-    item.appendChild(head);
-
-    const meta = document.createElement("div");
-    meta.className = "leave-meta";
-    meta.textContent =
-      `${req.start_date} to ${req.end_date} · ` +
-      `${req.business_days} business day(s)` +
-      (req.reason ? ` · ${req.reason}` : "");
-    item.appendChild(meta);
-
-    const detail = document.createElement("div");
-    detail.className = "leave-meta";
-    detail.textContent = req.status === "pending"
-      ? `Awaiting ${req.manager_name || "manager"} · balance ` +
-        `${req.balance_before} → ${req.projected_balance_after} if approved`
-      : `Decided by ${req.decided_by || "—"}` +
-        (req.balance_after != null
-          ? ` · balance after: ${req.balance_after} day(s)` : "") +
-        (req.decision_note ? ` · ${req.decision_note}` : "");
-    item.appendChild(detail);
-
-    if (options.actions && req.status === "pending") {
-      const actions = document.createElement("div");
-      actions.className = "leave-actions";
-      const approveBtn = document.createElement("button");
-      approveBtn.type = "button";
-      approveBtn.className = "leave-approve-btn";
-      approveBtn.textContent = "Approve";
-      const rejectBtn = document.createElement("button");
-      rejectBtn.type = "button";
-      rejectBtn.className = "leave-reject-btn";
-      rejectBtn.textContent = "Reject";
-      [approveBtn, rejectBtn].forEach(btn => actions.appendChild(btn));
-      approveBtn.addEventListener("click", () =>
-        decideLeave(req.id, "approve", approveBtn, rejectBtn));
-      rejectBtn.addEventListener("click", () =>
-        decideLeave(req.id, "reject", approveBtn, rejectBtn));
-      item.appendChild(actions);
-    }
-    return item;
-  }
-
-  function renderLeave(data) {
-    document.getElementById("leaveBalanceValue").textContent =
-      data.leave_balance_days != null ? data.leave_balance_days : "—";
-    document.getElementById("leaveManager").textContent =
-      "Manager: " + (data.manager_name || "—") +
-      " · mock Workday (demo data)";
-
-    const mineEl = document.getElementById("myLeaveRequests");
-    mineEl.innerHTML = "";
-    const mine = data.requests || [];
-    if (!mine.length) {
-      const empty = document.createElement("div");
-      empty.className = "leave-empty";
-      empty.textContent =
-        "No leave requests yet. Use the Request leave chip or ask " +
-        "in chat with exact dates.";
-      mineEl.appendChild(empty);
-    }
-    mine.forEach(req => mineEl.appendChild(leaveItem(req)));
-
-    const approvals = data.approvals || [];
-    document.getElementById("leaveApprovalCount").textContent =
-      approvals.length;
-    const approvalsEl = document.getElementById("leaveApprovals");
-    approvalsEl.innerHTML = "";
-    if (!approvals.length) {
-      const empty = document.createElement("div");
-      empty.className = "leave-empty";
-      empty.textContent = "No pending leave approvals.";
-      approvalsEl.appendChild(empty);
-    }
-    approvals.forEach(req => approvalsEl.appendChild(
-      leaveItem(req, { showEmployee: true, actions: true })
-    ));
-  }
-
-  async function refreshLeave() {
-    if (!currentUser) return;
-    try {
-      const r = await apiFetch("/leave/requests", { background: true });
-      if (!r.ok) throw new Error("leave-load-failed");
-      renderLeave(await r.json());
-      document.getElementById("leaveError").style.display = "none";
-      document.getElementById("leaveApprovalError").style.display = "none";
-    } catch (err) {
-      // Background refresh: never bounce to login; show retry hint.
-      const errorEl = document.getElementById("leaveError");
-      errorEl.textContent =
-        "Couldn't load leave data. Your session is still active — " +
-        "use Refresh to retry.";
-      errorEl.style.display = "block";
-    }
-  }
-
-  async function decideLeave(requestId, decision, approveBtn, rejectBtn) {
-    approveBtn.disabled = true;
-    rejectBtn.disabled = true;
-    try {
-      const r = await apiFetch(
-        `/leave/requests/${encodeURIComponent(requestId)}/decide`,
-        {
-          method: "POST",
-          body: JSON.stringify({ decision }),
-        }
-      );
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) {
-        throw new Error(data.detail || "Decision failed");
-      }
-      const req = data.request || {};
-      addMessage(
-        "bot",
-        `Leave request ${req.id || requestId} is ${req.status}. ` +
-        `Balance after decision: ${data.balance_after} day(s). ` +
-        "Employee notification queued (mock email/Teams)."
-      );
-      await refreshLeave();
-      await refreshMyRequests();
-      await refreshNotifications();
-      await refreshTasks();
-      if (isAdmin()) { refreshAnalytics(); refreshAdmin(); }
-    } catch (err) {
-      if (err.message !== "unauthorized") {
-        const errorEl = document.getElementById("leaveApprovalError");
-        errorEl.textContent = err.message;
-        errorEl.style.display = "block";
-      }
-      approveBtn.disabled = false;
-      rejectBtn.disabled = false;
-    }
-  }
-
-  document.getElementById("leaveRefresh")
-    .addEventListener("click", refreshLeave);
-
-
-  // ---------- Requests tab (everyone) + notifications ----------
-  const REQUEST_ROUTE_COPY = {
-    leave: {
-      hint: "Routes to your assigned manager (HR admin can also decide). Eligibility, holidays, balance, and team conflicts are checked first; approval updates mock Workday.",
-      titleLabel: "Title (optional)",
-      titlePlaceholder: "Annual leave",
-      detailsLabel: "Reason (optional)",
-      detailsPlaceholder: "Optional reason for your manager.",
-    },
-    it_access: {
-      hint: "Routes to the IT admin approval queue in Tasks. Access is never auto-granted.",
-      titleLabel: "Resource / system",
-      titlePlaceholder: "SharePoint, VPN, GitHub repository…",
-      detailsLabel: "Business justification",
-      detailsPlaceholder: "Why do you need this access?",
-    },
-    hr: {
-      hint: "Routes to the HR admin queue in Tasks. You will be notified when it is approved, completed, or rejected.",
-      titleLabel: "Title",
-      titlePlaceholder: "Benefits enrollment question",
-      detailsLabel: "Details",
-      detailsPlaceholder: "Describe the HR help you need.",
-    },
-    legal: {
-      hint: "Routes to the Legal admin queue in Tasks. You will be notified when it is approved, completed, or rejected.",
-      titleLabel: "Title",
-      titlePlaceholder: "NDA review request",
-      detailsLabel: "Details",
-      detailsPlaceholder: "Describe the legal help you need.",
-    },
-    automation: {
-      hint: "Routes to admins for automation triage in Tasks. Include volume, minutes per task, error rate, and systems if known.",
-      titleLabel: "Automation idea",
-      titlePlaceholder: "Automate invoice approvals",
-      detailsLabel: "Current process and impact",
-      detailsPlaceholder: "500/month, 20 minutes each, 8% errors, 3 systems…",
-    },
-    general: {
-      hint: "Routes to admins in Tasks. You will be notified when it is approved, completed, or rejected.",
-      titleLabel: "Title",
-      titlePlaceholder: "What do you need?",
-      detailsLabel: "Details",
-      detailsPlaceholder: "Add context for the approver.",
-    },
-  };
-
-  function updateRequestForm() {
-    const type = document.getElementById("requestType").value;
-    const copy = REQUEST_ROUTE_COPY[type] || REQUEST_ROUTE_COPY.general;
-    document.getElementById("requestLeaveDates").hidden = type !== "leave";
-    document.getElementById("requestStartDate").required = type === "leave";
-    document.getElementById("requestEndDate").required = type === "leave";
-    document.getElementById("requestTitleLabel").textContent = copy.titleLabel;
-    document.getElementById("requestTitle").placeholder = copy.titlePlaceholder;
-    document.getElementById("requestTitle").required = type !== "leave";
-    document.getElementById("requestDetailsLabel").textContent = copy.detailsLabel;
-    document.getElementById("requestDetails").placeholder = copy.detailsPlaceholder;
-    document.getElementById("requestDetails").required =
-      !["leave", "it_access"].includes(type);
-    document.getElementById("requestRouteHint").textContent = copy.hint;
-  }
-
+  // ---------- Requests tab (tracking only) + notifications ----------
   function requestStatusLabel(status) {
     return String(status || "pending").replace(/_/g, " ");
   }
@@ -2617,6 +2189,21 @@
       all[currentUser.employee_id] = mine.slice(0, 10);
       sessionStorage.setItem(LOCAL_REQUESTS_KEY, JSON.stringify(all));
     } catch (err) { /* session storage unavailable: server list only */ }
+  }
+  function rememberChatRequest(query, answer) {
+    // Chat is the raising surface; if the answer confirms a created
+    // request id, remember it for this session so My requests shows
+    // it even if the GET lands on another serverless instance.
+    const match = String(answer || "").match(/\b(?:REQ|LR)-\d+\b/);
+    if (!match || !/submitted/.test(answer)) return;
+    rememberSubmittedRequest({
+      id: match[0],
+      title: String(query || match[0]).slice(0, 120),
+      type_label: "Request",
+      status: "pending",
+      routed_to: "approver",
+      created_at: new Date().toISOString(),
+    });
   }
   function locallySubmittedRequests(serverRequests) {
     if (!currentUser) return [];
@@ -2643,8 +2230,9 @@
       const empty = document.createElement("div");
       empty.className = "requests-empty";
       empty.textContent =
-        "No requests yet. Raise your first request using the form — " +
-        "leave, IT access, HR, Legal, automation, or general.";
+        "No requests yet. Raise one in the Assistant chat — e.g. " +
+        "\"I need HR help with benefits enrollment\" or " +
+        "\"Request leave from 2026-12-29 to 2027-01-02\".";
       listEl.appendChild(empty);
       return;
     }
@@ -2813,7 +2401,6 @@
             targetTab: "requests",
           });
           refreshMyRequests();
-          refreshLeave();
         }
         return data;
       } catch (err) {
@@ -2864,60 +2451,6 @@
     }
     return { mine, notifications };
   }
-
-  document.getElementById("requestType")
-    .addEventListener("change", updateRequestForm);
-  updateRequestForm();
-
-  document.getElementById("requestForm")
-    .addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const submitBtn = document.getElementById("requestSubmit");
-      const resultEl = document.getElementById("requestResult");
-      const errorEl = document.getElementById("requestError");
-      resultEl.textContent = "";
-      errorEl.style.display = "none";
-      submitBtn.disabled = true;
-      submitBtn.textContent = "Submitting…";
-      try {
-        const type = document.getElementById("requestType").value;
-        const resp = await apiFetch("/requests", {
-          method: "POST",
-          body: JSON.stringify({
-            type,
-            title: document.getElementById("requestTitle").value.trim() || null,
-            details: document.getElementById("requestDetails").value.trim() || null,
-            start_date: type === "leave"
-              ? document.getElementById("requestStartDate").value || null : null,
-            end_date: type === "leave"
-              ? document.getElementById("requestEndDate").value || null : null,
-          }),
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (!resp.ok) throw new Error(data.detail || "Request failed");
-        if (!data.created) {
-          errorEl.textContent = data.message ||
-            "Request was not created. Check the details and try again.";
-          errorEl.style.display = "block";
-        } else {
-          rememberSubmittedRequest(data.request);
-          resultEl.textContent = data.message || "Request submitted.";
-          document.getElementById("requestTitle").value = "";
-          document.getElementById("requestDetails").value = "";
-        }
-        await refreshRequests();
-        refreshLeave();
-        if (canViewTasks()) refreshTasks({ suppressToast: true });
-      } catch (err) {
-        if (err.message !== "unauthorized") {
-          errorEl.textContent = err.message;
-          errorEl.style.display = "block";
-        }
-      } finally {
-        submitBtn.disabled = false;
-        submitBtn.textContent = "Submit request";
-      }
-    });
 
   document.getElementById("myRequestsRefresh")
     .addEventListener("click", () => refreshRequests());
@@ -3118,7 +2651,6 @@
           counts.total > lastTaskCount &&
           newTasks.length > 0 &&
           !options.suppressToast;
-        const changed = lastTaskCount !== null && counts.total !== lastTaskCount;
 
         currentTasks = tasks;
         currentTaskCounts = counts;
@@ -3129,7 +2661,6 @@
         const errorEl = document.getElementById("tasksError");
         if (errorEl) errorEl.style.display = "none";
         if (shouldNotify) showTaskToast(newTasks[0], newTasks.length);
-        if (changed && canApproveLeave()) refreshLeave();
         return data;
       } catch (err) {
         const errorEl = document.getElementById("tasksError");
@@ -3164,7 +2695,6 @@
       if (resultEl) resultEl.textContent = `${task.title} — ${verb}.`;
       if (errorEl) errorEl.style.display = "none";
       await refreshTasks({ suppressToast: true });
-      refreshLeave();
       refreshMyRequests();
       refreshNotifications();
       if (isAdmin()) { refreshAnalytics(); refreshAdmin(); }

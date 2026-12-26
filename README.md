@@ -27,7 +27,7 @@ every answer carries an auditable **trace** of how it was produced.
 | **Identify opportunity** | Automation agent + `POST /opportunities` score a process (volume, minutes, error rate, systems) into hours saved, a 0–100 priority score, and a recommendation band |
 | **Design** | LangGraph `StateGraph` orchestrator + specialist agent nodes with structured tool schemas; human-in-the-loop controls designed in, not bolted on |
 | **Integrate** | Connectors for Workday (HR data), ServiceNow (tickets/approvals), SharePoint (documents/access), with `GET /integrations` health checks |
-| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 239-test pytest suite |
+| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 257-test pytest suite |
 | **Deploy** | FastAPI service + chat UI, deployed on Vercel; Docker image included |
 | **Monitor** | Admin-only monitoring: adoption analytics, per-agent performance, and an unanswered-request queue so admins can follow up with people who got no answer |
 | **Responsible AI** | PII masking before the LLM, RBAC by role, cross-employee data guard, least-privilege connectors, human approval for writes, full answer trace |
@@ -55,16 +55,17 @@ every answer carries an auditable **trace** of how it was produced.
   Denied requests show the conditional edge that short-circuited to analytics
 - **Structured tools** — `get_leave_balance`, `check_leave_eligibility`,
   `submit_leave_request`, `decide_leave_request`, `get_my_leave_requests`,
-  `lookup_policy`, `create_access_ticket`, `score_automation_opportunity`,
+  `lookup_policy`, `create_access_ticket`, `create_routed_request`,
+  `score_automation_opportunity`,
   `run_evaluation`, `get_adoption_metrics`, `check_integration_health`,
   each with a JSON-schema input contract and validation (`GET /tools`)
 - **Opportunity scoring** — deterministic hours-saved and priority model with
   stated assumptions (automation absorbs 70% of handling time; exceptions
   stay human), via chat or the UI mini-form / `POST /opportunities`
-- **Evaluation harness** — 31 golden cases; measured pass rate **100%
-  (31/31)**: routing 12/12, guardrails 7/7, task completion 12/12
-  (including state-isolated leave-request eligible/conflict/clarify/
-  manager-approve cases)
+- **Evaluation harness** — 35 golden cases; measured pass rate **100%
+  (35/35)**: routing 12/12, guardrails 7/7, task completion 16/16
+  (including state-isolated leave-request and chat-raised
+  HR/Legal/Automation/General request cases)
 - **Session-based login** — role resolved server-side, never trusted from the UI
 - **PII masking** — emails, phones, SSNs, and cards redacted before the LLM
 - **RBAC** — department-level access enforced at the router
@@ -91,13 +92,19 @@ every answer carries an auditable **trace** of how it was produced.
   low-confidence counts, success rate, and average/p95 latency for admins
 - **Adoption analytics** — requests, denials, and estimated minutes saved
   (estimate: ~10 minutes per auto-answered request)
-- **Universal Requests tab** — anyone can raise a request (`#requests`,
-  all roles): Leave, IT access, HR help, Legal help, Automation idea, or
-  General. Leave delegates to the manager-approval Workday workflow and
-  IT access to the IT-admin approval queue; HR/Legal/Automation/General
-  requests are stored PII-masked and routed to the responsible admin
-  queue in Tasks. **My requests** lists only the caller's own requests
-  across every type with pending/approved/rejected/resolved status
+- **Raise in Assistant, track in Requests** — requests are raised in
+  chat, not a form: "Request leave from 2026-12-29 to 2027-01-02",
+  "I need access to SharePoint", "I need HR help with benefits
+  enrollment", "Raise a legal request about contract review",
+  "Automation idea: automate invoice approvals", "General request: …".
+  Explicit help/request phrasing creates a routed record (policy
+  questions like "what is our benefits policy?" stay Q&A and create
+  nothing); leave delegates to the manager-approval Workday workflow,
+  IT access to the IT-admin approval queue, and
+  HR/Legal/Automation/General requests are stored PII-masked and
+  routed to the responsible admin queue in Tasks. The `#requests` tab
+  is tracking-only for all roles: notifications + **My requests**
+  (only the caller's own, pending/approved/rejected/resolved)
 - **Employee decision notifications** — leave, IT access, and generic
   request decisions create in-app notifications for the requester:
   sidebar/bell unread badge, toast when a decision arrives while logged
@@ -117,14 +124,17 @@ every answer carries an auditable **trace** of how it was produced.
   single-file UI with Assistant, universal Requests, Automation,
   manager/admin Tasks, and admin-only Admin and Tracing tabs
   (`#assistant`, `#requests`, `#automation`, `#tasks`, `#admin`,
-  `#tracing`)
+  `#tracing`). The Assistant view is intentionally just chat +
+  suggestion chips + trace timeline — no leave/balance cards and no
+  request form; everything is raised in chat, tracked in Requests,
+  and approved in Tasks
 
 ## Demo scenarios
 
 1. **PTO balance** — "How many leave days do I have left?" (Workday tool + trace)
 2. **Leave request → manager approval → employee notified** — as Priya
-   (employee) use the **Request leave** chip, ask "Request leave from
-   2026-12-29 to 2027-01-02", or submit Leave in the **Requests** tab:
+   (employee) use the **Request leave** chip or ask "Request leave
+   from 2026-12-29 to 2027-01-02" in the Assistant chat:
    3 business days (Jan 1 holiday + Jan 2 Saturday excluded), balance
    14 → 11 projected, request `LR-1001` pending with Rahul Verma. Log in
    as Rahul (manager): the **Tasks** tab badge shows the pending leave
@@ -135,19 +145,21 @@ every answer carries an auditable **trace** of how it was produced.
    opening Requests marks the notification read. Conflict demo: Priya
    requesting 2027-01-12 to 2027-01-14 is blocked because teammate
    Jordan Lee already has approved leave then
-2b. **Universal request routing** — as Priya open **Requests** and raise
-   an HR, Legal, Automation, General, or IT access request. It appears
-   in **My requests** as Pending and in the routed admin's **Tasks**
-   (HR → HR admin, Legal → Legal admin, IT access → IT admin,
-   Automation/General → admins). The admin approves/completes/rejects it
-   inline; Priya gets a decision notification and the status updates
+2b. **Chat-raised request routing** — as Priya ask in Assistant:
+   "I need HR help with benefits enrollment" (or the Legal/Automation
+   chips). The agent confirms the `REQ-…` id and routing; it appears
+   in **Requests → My requests** as Pending and in the routed admin's
+   **Tasks** (HR → HR admin, Legal → Legal admin, IT access → IT
+   admin, Automation/General → admins). The admin
+   approves/completes/rejects it inline; Priya gets a decision
+   notification and the tracked status updates
 3. **Legal policy with citation** — "What is our NDA policy?" (manager/admin role)
 4. **IT access with approval** — "I need access to SharePoint", then approve
    the ticket as the IT admin
 5. **Automation assessment** — "Assess automating invoice approvals" or use
    the Automation opportunity form in the Automation tab
 6. **Evaluation** — log in as an admin and open the Admin tab; "Run
-   evaluation": 31/31 golden cases
+   evaluation": 35/35 golden cases
 7. **Admin follow-up** — as an employee ask something unanswerable (e.g.
    "what is our policy"), then log in as an admin: the Admin tab lists you
    in the unanswered queue with the masked question and reason; resolve it
@@ -360,7 +372,7 @@ visible so the trace tree is useful in a walkthrough.
 | `tracing_35.py` | LangSmith agent tracing: env gating, status, input redaction |
 | `tasks_38.py` | Manager/admin task inbox aggregation over leave, access-approval, generic-request, and unanswered stores |
 | `requests_40.py` | Universal Requests intake/routing (leave + IT access delegate to governed workflows; HR/Legal/Automation/General stored PII-masked), My-requests aggregation, generic decisions, and employee decision notifications |
-| `ui_20.html` | Enterprise SaaS-style UI (single file, no CDNs): sidebar tabs for Assistant (chat + trace timeline, My leave card, manager/HR-admin Leave approvals card), universal Requests (raise-a-request form, notifications, My requests), Automation (opportunity form), manager/admin Tasks (badge + toast notifications, filters, inline approve/complete/reject/resolve), admin-only Admin (analytics, evaluation/metrics actions, unanswered queue, agent performance), and admin-only Tracing (LangSmith status, open-traces button, node/tool inspection guide); notification bell in the header for every role |
+| `ui_20.html` | Enterprise SaaS-style UI (single file, no CDNs): sidebar tabs for Assistant (chat + trace timeline only — simplified; requests are raised in chat), Requests tracking (notifications, My requests),, Automation (opportunity form), manager/admin Tasks (badge + toast notifications, filters, inline approve/complete/reject/resolve), admin-only Admin (analytics, evaluation/metrics actions, unanswered queue, agent performance), and admin-only Tracing (LangSmith status, open-traces button, node/tool inspection guide); notification bell in the header for every role |
 
 ## Run locally
 
@@ -375,7 +387,7 @@ against mock connectors and a mock LLM by default.
 ## Run tests and evaluation
 
 ```bash
-pytest -q        # 239 tests
+pytest -q        # 257 tests
 ```
 
 Or, once logged in as an admin, open `GET /eval` for the golden-case harness result.

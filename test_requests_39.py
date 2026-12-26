@@ -1,4 +1,4 @@
-"""Tests for the universal Requests tab + employee notifications.
+"""Tests for universal requests + employee notifications.
 
 Anyone can raise a request. Leave and IT access delegate to their
 governed approval workflows; HR/Legal/Automation/General requests
@@ -376,8 +376,7 @@ def test_requests_tab_and_notification_ui_present():
         'id="navRequests"',
         'data-tab="requests"',
         'id="tabRequests"',
-        'id="requestForm"',
-        'id="requestType"',
+        'Track your requests',
         'id="myRequestsList"',
         'id="notificationBell"',
         'id="notificationsBadge"',

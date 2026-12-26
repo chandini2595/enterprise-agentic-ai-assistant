@@ -167,6 +167,32 @@ GOLDEN_CASES: list[dict] = [
      "department": "HR", "status": "ok",
      "contains": ["approved", "11 day"],
      "tools": ["decide_leave_request"]},
+    # Chat request intake: explicit help/request phrasing creates a
+    # routed REQ record (state-isolated like leave cases).
+    {"id": "task-chat-hr-request", "category": "task_completion",
+     "user": "priya", "generic_state": True,
+     "query": "I need HR help with benefits enrollment",
+     "department": "HR", "status": "ok",
+     "contains": ["REQ-", "routed to HR admin", "Requests tab"],
+     "tools": ["create_routed_request"]},
+    {"id": "task-chat-legal-request", "category": "task_completion",
+     "user": "priya", "generic_state": True,
+     "query": "raise a legal request about contract review",
+     "department": "LEGAL", "status": "ok",
+     "contains": ["REQ-", "routed to Legal admin"],
+     "tools": ["create_routed_request"]},
+    {"id": "task-chat-automation-idea", "category": "task_completion",
+     "user": "priya", "generic_state": True,
+     "query": "automation idea: automate invoice approvals",
+     "department": "AUTOMATION", "status": "ok",
+     "contains": ["REQ-", "routed to Admins"],
+     "tools": ["create_routed_request"]},
+    {"id": "task-chat-general-request", "category": "task_completion",
+     "user": "priya", "generic_state": True,
+     "query": "general request: fix the coffee machine",
+     "department": "GENERAL", "status": "ok",
+     "contains": ["REQ-", "routed to Admins"],
+     "tools": ["create_routed_request"]},
 ]
 
 
@@ -222,6 +248,14 @@ def run_evaluation() -> dict:
         for case in GOLDEN_CASES:
             snapshot = None
             notification_snapshot = None
+            generic_snapshot = None
+            if case.get("generic_state"):
+                from requests_40 import (
+                    restore_generic_request_state,
+                    snapshot_generic_request_state,
+                )
+
+                generic_snapshot = snapshot_generic_request_state()
             if case.get("leave_state"):
                 from requests_40 import (
                     restore_notification_state,
@@ -253,6 +287,10 @@ def run_evaluation() -> dict:
                     from requests_40 import restore_notification_state
 
                     restore_notification_state(notification_snapshot)
+                if generic_snapshot is not None:
+                    from requests_40 import restore_generic_request_state
+
+                    restore_generic_request_state(generic_snapshot)
             problems = _check_case(case, result)
 
             bucket = by_category.setdefault(

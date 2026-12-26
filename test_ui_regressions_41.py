@@ -130,3 +130,61 @@ console.log("UI_REGRESSION_OK");
     )
     assert result.returncode == 0, result.stderr
     assert "UI_REGRESSION_OK" in result.stdout
+
+
+REMOVED_LEAVE_CARD_IDS = (
+    "myLeaveCard", "leaveApprovalsCard", "leaveRefresh",
+    "leaveBalanceValue", "leaveManager", "myLeaveRequests",
+    "leaveHint", "leaveError", "leaveApprovalCount",
+    "leaveApprovals", "leaveApprovalError",
+)
+
+
+def test_assistant_leave_cards_removed():
+    # Chandini asked to simplify: no My leave / Leave approvals cards
+    # on Assistant; leave flows live in chat chips, Requests, Tasks.
+    for element_id in REMOVED_LEAVE_CARD_IDS:
+        assert f'id="{element_id}"' not in UI
+        assert f'getElementById("{element_id}")' not in UI
+    assert "Balance and requests · mock Workday" not in UI
+    assert "days available" not in UI
+    assert "refreshLeave" not in UI
+    assert "renderLeave" not in UI
+    assert "decideLeave" not in UI
+    assert "canApproveLeave" not in UI
+
+
+def test_no_dangling_get_element_by_id_refs():
+    defined = set(re.findall(r'\bid="([^"]+)"', UI))
+    referenced = set(re.findall(r'getElementById\("([^"]+)"\)', UI))
+    assert referenced <= defined, sorted(referenced - defined)
+
+
+def test_leave_chat_chips_and_tabs_kept():
+    assert 'data-query="Request leave from 2026-12-29 to 2027-01-02"' in UI
+    assert ">My leave requests</button>" in UI
+    for tab in ("assistant", "requests", "automation", "tasks",
+                "admin", "tracing"):
+        assert f'data-tab-panel="{tab}"' in UI
+
+
+def test_requests_tab_is_tracking_only_no_form():
+    # Raising happens in Assistant chat; Requests tracks status.
+    for element_id in ("requestForm", "requestType", "requestTitle",
+                       "requestDetails", "requestSubmit",
+                       "requestResult", "requestRouteHint",
+                       "requestLeaveDates", "requestStartDate",
+                       "requestEndDate"):
+        assert f'id="{element_id}"' not in UI
+        assert f'getElementById("{element_id}")' not in UI
+    assert "New request" not in UI
+    assert "Track your requests" in UI
+    assert "Track requests you raised in Assistant" in UI
+    assert 'id="notificationsList"' in UI
+    assert 'id="myRequestsList"' in UI
+
+
+def test_request_example_chips_present():
+    assert 'data-query="I need HR help with benefits enrollment"' in UI
+    assert 'data-query="Raise a legal request about contract review"' in UI
+    assert 'data-query="Automation idea: automate invoice approvals"' in UI

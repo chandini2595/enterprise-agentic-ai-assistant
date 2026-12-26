@@ -12,6 +12,8 @@ inspectable, and traceable:
       -> cross_employee_guard --(denied)--> analytics_log -> END
       -> classify_intent
       -> rbac_check           --(denied)--> analytics_log -> END
+      -> request_intake (explicit HR/Legal/Automation/General chat
+           request: creates a routed REQ record, no policy data read)
       -> conditional dispatch to one specialist agent node
            hr_agent | legal_agent | it_agent |
            automation_agent | qa_agent | monitoring_agent
@@ -59,7 +61,9 @@ from config_1 import (
 from personal_data_guard_24 import is_cross_employee_query
 from pii_filter_3 import mask_pii
 from rbac_4 import AccessDenied, enforce_access
+from requests_40 import REQUEST_TYPES, parse_chat_request
 from router_agent_8 import classify_with_confidence
+from tools_27 import ToolError, execute_tool
 from tracing_35 import configure_tracing, flush_traces, langsmith_enabled  # noqa: F401  (langsmith_enabled re-exported)
 
 
@@ -72,6 +76,10 @@ class AgentState(TypedDict, total=False):
     pii_detected: list
     department: Optional[str]
     confidence: Optional[float]
+    # Explicit chat request intake (HR/Legal/Automation/General).
+    request_type: Optional[str]
+    request_title: Optional[str]
+    request_details: Optional[str]
     answer: Optional[str]
     status: str
     # Why a request was denied / unanswered / low-confidence; surfaced
@@ -151,7 +159,28 @@ def cross_employee_guard(state: AgentState) -> dict:
 
 
 def classify_intent_node(state: AgentState) -> dict:
-    """Node 3: classify which specialist agent should handle it."""
+    """Node 3: classify which specialist agent should handle it.
+
+    Explicit request phrasing ("I need HR help with...", "raise a
+    legal request...", "automation idea:...", "general request:...")
+    is request intake, not a policy question: it routes to the
+    request_intake node which creates a routed REQ record.
+    """
+    chat_request = parse_chat_request(state["safe_query"])
+    if chat_request:
+        department = REQUEST_TYPES[chat_request["type"]]["department"]
+        return {
+            "department": department,
+            "confidence": 0.95,
+            "request_type": chat_request["type"],
+            "request_title": chat_request["title"],
+            "request_details": chat_request["details"],
+            "trace": [_step(
+                state, "classify_intent", "router", "classify_intent", "ok",
+                f"Explicit {chat_request['type']} request in chat; "
+                f"routing to request intake for {department}.",
+            )],
+        }
     department, confidence, scores = classify_with_confidence(
         state["safe_query"]
     )
@@ -172,6 +201,14 @@ def rbac_check(state: AgentState) -> dict:
         return {}
     department = state["department"]
     role = state["user"].get("role", "employee")
+    if state.get("request_type"):
+        # Anyone may raise a request for a team they cannot query:
+        # intake writes their own ticket and reads no policy data.
+        return {"trace": [_step(
+            state, "rbac_check", "guardrail:rbac", "enforce_access", "ok",
+            f"Role '{role}' may raise a {state['request_type']} request; "
+            "intake does not expose department policy data.",
+        )]}
     try:
         enforce_access(role, department)
     except AccessDenied as e:
@@ -188,6 +225,50 @@ def rbac_check(state: AgentState) -> dict:
         state, "rbac_check", "guardrail:rbac", "enforce_access", "ok",
         f"Role '{role}' may access {department}.",
     )]}
+
+
+def request_intake(state: AgentState) -> dict:
+    """Create the routed REQ record for an explicit chat request."""
+    request_type = state["request_type"]
+    meta = REQUEST_TYPES[request_type]
+    try:
+        result = execute_tool(
+            "create_routed_request",
+            user=state["user"],
+            request_type=request_type,
+            title=state.get("request_title") or meta["label"],
+            details=state.get("request_details") or state["safe_query"],
+        )
+    except ToolError as e:
+        answer = f"I couldn't create that request: {e}"
+        return {
+            "answer": answer, "status": "no_answer", "reason": str(e),
+            "tools_used": ["create_routed_request"],
+            "trace": [_step(
+                state, "request_intake", "agent:request_intake",
+                "create_routed_request", "no_answer", answer,
+            )],
+        }
+    req = result["request"]
+    answer = (
+        f"{meta['label']} request {req['id']} submitted and routed to "
+        f"{meta['routed_to']}. Track it in the Requests tab under "
+        "My requests; you'll be notified when a decision is made."
+    )
+    steps = [_step(
+        state, "request_intake", "agent:request_intake", "answer", "ok",
+        f"Created {req['id']} via tool(s): create_routed_request.",
+    )]
+    tool_step = _step(
+        state, "request_intake", "tools", "create_routed_request", "ok",
+        "Executed structured tool 'create_routed_request'.",
+    )
+    tool_step["step"] += 1
+    steps.append(tool_step)
+    return {
+        "answer": answer, "status": "ok", "reason": None,
+        "tools_used": ["create_routed_request"], "trace": steps,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -269,7 +350,9 @@ def analytics_log(state: AgentState) -> dict:
         )
     tools_used = state.get("tools_used", [])
     answer = state.get("answer") or ""
-    if "decide_leave_request" in tools_used:
+    if "create_routed_request" in tools_used:
+        event_type = "routed_request_submitted"
+    elif "decide_leave_request" in tools_used:
         event_type = "leave_request_decided"
     elif "submit_leave_request" in tools_used:
         event_type = (
@@ -313,6 +396,8 @@ def _after_cross_employee_guard(state: AgentState) -> str:
 def _after_rbac_check(state: AgentState) -> str:
     if state.get("status") == "denied":
         return "analytics_log"
+    if state.get("request_type"):
+        return "request_intake"
     return AGENT_NODES[state["department"]]
 
 
@@ -330,6 +415,7 @@ def build_graph(checkpointer=None):
     builder.add_node("cross_employee_guard", cross_employee_guard)
     builder.add_node("classify_intent", classify_intent_node)
     builder.add_node("rbac_check", rbac_check)
+    builder.add_node("request_intake", request_intake)
     for department, node_name in AGENT_NODES.items():
         builder.add_node(node_name, _make_agent_node(department))
     builder.add_node("analytics_log", analytics_log)
@@ -345,8 +431,9 @@ def build_graph(checkpointer=None):
     builder.add_conditional_edges(
         "rbac_check",
         _after_rbac_check,
-        list(AGENT_NODES.values()) + ["analytics_log"],
+        list(AGENT_NODES.values()) + ["request_intake", "analytics_log"],
     )
+    builder.add_edge("request_intake", "analytics_log")
     for node_name in AGENT_NODES.values():
         builder.add_edge(node_name, "analytics_log")
     builder.add_edge("analytics_log", END)

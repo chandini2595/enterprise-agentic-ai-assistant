@@ -3,7 +3,8 @@ requests_40.py
 --------------
 Universal employee requests + decision notifications.
 
-Anyone can raise a request from the Requests tab. This module is the
+Anyone can raise a request in Assistant chat (the Requests tab
+is tracking-only: notifications + My requests). This module is the
 unified front door, not a replacement for the governed workflows:
 
 - Leave delegates to the mock Workday leave workflow (eligibility ->
@@ -26,6 +27,7 @@ and every decision notifies the requester with an audit trail."
 """
 
 import copy
+import re
 from datetime import datetime, timezone
 
 from approvals_23 import create_approval, list_approvals
@@ -388,6 +390,7 @@ def create_universal_request(
     details: str | None = None,
     start_date: str | None = None,
     end_date: str | None = None,
+    source: str = "Universal Requests intake",
 ) -> dict:
     """Raise a request for the signed-in user and route it.
 
@@ -472,7 +475,7 @@ def create_universal_request(
         requester=user.get("name"),
         requester_id=user.get("employee_id"),
         created_at=_now_iso(),
-        source="Universal Requests intake",
+        source=source,
         extra={
             "requester_role": user.get("role"),
             "audit_trail": [{
@@ -495,6 +498,69 @@ def create_universal_request(
             f"routed to {meta['routed_to']}."
         ),
     }
+
+
+
+# ---------------------------------------------------------------------------
+# Chat request intake (Assistant is the only raising surface)
+# ---------------------------------------------------------------------------
+# Explicit help/request phrasing creates a routed REQ record; policy
+# questions ("what is our benefits policy?") do not match and stay Q&A.
+_CHAT_REQUEST_PATTERNS: list[tuple[str, str]] = [
+    ("automation", r"^automation idea\s*[:\-]\s*(?P<topic>.+)$"),
+    ("automation", r"^(?:please\s+)?(?:i have|raise|open|create|submit|file)\s+(?:an?\s+)?automation\s+(?:idea|request)(?:\s+(?:to|about|for)|\s*[:\-])?\s*(?P<topic>.*)$"),
+    ("legal", r"^legal help\s*[:\-]\s*(?P<topic>.+)$"),
+    ("legal", r"^(?:please\s+)?(?:i need|i want|need|requesting)\s+legal help(?:\s+(?:with|about|for)|\s*[:\-])?\s*(?P<topic>.*)$"),
+    ("legal", r"^(?:please\s+)?(?:raise|open|create|submit|file)\s+(?:an?\s+)?(?:legal\s+(?:help\s+)?(?:request|ticket)|request\s+(?:for|to)\s+legal(?:\s+help)?)(?:\s+(?:with|about|for)|\s*[:\-])?\s*(?P<topic>.*)$"),
+    ("hr", r"^hr help\s*[:\-]\s*(?P<topic>.+)$"),
+    ("hr", r"^(?:please\s+)?(?:i need|i want|need|requesting)\s+hr help(?:\s+(?:with|about|for)|\s*[:\-])?\s*(?P<topic>.*)$"),
+    ("hr", r"^(?:please\s+)?(?:raise|open|create|submit|file)\s+(?:an?\s+)?(?:hr\s+(?:help\s+)?(?:request|ticket)|request\s+(?:for|to)\s+hr(?:\s+help)?)(?:\s+(?:with|about|for)|\s*[:\-])?\s*(?P<topic>.*)$"),
+    ("general", r"^general request\s*[:\-]\s*(?P<topic>.+)$"),
+    ("general", r"^(?:please\s+)?(?:raise|open|create|submit|file)\s+(?:a\s+)?general request(?:\s+(?:about|for)|\s*[:\-])?\s*(?P<topic>.*)$"),
+    ("general", r"^(?:please\s+)?(?:raise|open|create|submit|file)\s+(?:a\s+)?request\s*[:\-]\s*(?P<topic>.+)$"),
+]
+
+_FALLBACK_TITLES = {
+    "hr": "HR help request",
+    "legal": "Legal help request",
+    "automation": "Automation idea",
+    "general": "General request",
+}
+
+
+def parse_chat_request(query: str) -> dict | None:
+    """Detect an explicit chat request to raise a routed ticket.
+
+    Returns {type, title, details} for HR/Legal/Automation/General,
+    else None. Leave and IT access keep their dedicated chat flows.
+    Title/details are PII-masked again on store.
+    """
+    text = (query or "").strip()
+    if not text:
+        return None
+    for request_type, pattern in _CHAT_REQUEST_PATTERNS:
+        match = re.match(pattern, text, flags=re.IGNORECASE)
+        if not match:
+            continue
+        topic = (match.group("topic") or "").strip().strip(".?!")
+        title = topic[:120] if topic else _FALLBACK_TITLES[request_type]
+        if request_type == "automation" and topic and not topic.lower().startswith("automat"):
+            title = f"Automate {topic}"[:120] if len(topic) < 100 else topic[:120]
+        return {"type": request_type, "title": title, "details": text}
+    return None
+
+
+def snapshot_generic_request_state() -> dict:
+    return {
+        "requests": copy.deepcopy(_GENERIC_REQUESTS),
+        "next_id": _GENERIC_NEXT_ID,
+    }
+
+
+def restore_generic_request_state(snapshot: dict) -> None:
+    global _GENERIC_REQUESTS, _GENERIC_NEXT_ID
+    _GENERIC_REQUESTS = copy.deepcopy(snapshot["requests"])
+    _GENERIC_NEXT_ID = snapshot["next_id"]
 
 
 def list_my_requests(user: dict) -> dict:
