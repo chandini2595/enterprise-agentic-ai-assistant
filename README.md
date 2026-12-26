@@ -175,7 +175,7 @@ every answer carries an auditable **trace** of how it was produced.
 5. **Automation assessment** — "Assess automating invoice approvals" or use
    the Automation opportunity form in the Automation tab
 6. **Evaluation** — log in as an admin and open the Admin tab; "Run
-   evaluation": 35/38 golden cases
+   evaluation": 38/38 golden cases
 7. **Admin follow-up** — as an employee ask something unanswerable (e.g.
    "what is our policy"), then log in as an admin: the Admin tab lists you
    in the unanswered queue with the masked question and reason; resolve it
@@ -279,6 +279,22 @@ for badge/toast notifications; production would use websockets/push
 instead of polling, and deliver notifications via email/Teams too.
 
 ## Architecture
+
+![Architecture diagram](architecture.svg)
+
+```mermaid
+flowchart TD
+    U["Users<br/>Employee · Manager · HR/Legal/IT Admins"] --> UI["Web UI (role-aware tabs)<br/>Assistant · Automation · Requests · Tasks · Admin · Tracing"]
+    UI --> API["FastAPI<br/>HMAC signed sessions · RBAC · stateless on Vercel"]
+    API --> G["LangGraph StateGraph<br/>pii_guard → cross_employee_guard → classify_intent → rbac_check → request_intake/dispatch → analytics_log"]
+    G --> A["Specialist agents (one per request)<br/>HR · Legal · IT · Automation · QA · Monitoring"]
+    A --> T["Governed structured tools<br/>JSON-schema validated · least privilege"]
+    A --> H["Human-in-the-loop approvals<br/>Tasks badge/toast → approve/reject → employee notification"]
+    T --> C["Enterprise connectors<br/>Mock Workday · ServiceNow · SharePoint"]
+    T --> R[("Upstash Redis<br/>Requests · Tasks · Leave · Notifications · Analytics")]
+    G -.-> LS["LangSmith tracing<br/>per-node I/O · tool spans · latency"]
+    A -.-> EV["Evaluation harness<br/>38 golden cases"]
+```
 
 Orchestration is a **LangGraph `StateGraph`** (`langgraph_agent_31.py`):
 typed state (query, user, safe query, department, confidence, answer,
