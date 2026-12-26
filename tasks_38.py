@@ -124,8 +124,13 @@ def _access_tasks(user: dict) -> list[dict]:
             "subtitle": f"Ticket {ticket_id} · human-in-the-loop IT approval",
             "detail": (
                 f"{ticket.get('requester') or 'Employee'} requested "
-                f"access to {resource}. Access is not granted until "
-                "an IT admin approves."
+                f"access to {resource}."
+                + (
+                    f" {ticket['details']}."
+                    if ticket.get("details")
+                    else ""
+                )
+                + " Access is not granted until an IT admin approves."
             ),
             "requester": ticket.get("requester"),
             "requester_id": ticket.get("requester_id"),

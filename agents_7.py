@@ -380,7 +380,104 @@ class ITAgent(BaseAgent):
     """
     department = "IT"
 
-    ACCESS_KEYWORDS = ["need access", "request access", "grant access", "give me access", "give access"]
+    # Explicit access-request phrasing, in either word order:
+    #   "I need access to SharePoint for the Q1 project"
+    #   "I need SharePoint access for the Q1 project"
+    #   "request access to Jira", "can I get access to GitHub?"
+    # Captures the system/resource and an optional justification
+    # ("for ..." / "because ...") for the approval ticket.
+    _ACCESS_PATTERNS = [
+        re.compile(
+            r"^(?:please\s+)?(?:i\s+)?(?:need|want|request|requesting|"
+            r"require|asking\s+for)\s+(?:access|permission)\s+"
+            r"(?:to|for)\s+(?:the\s+)?(?P<resource>.+?)(?:\s+(?:for|because|so\s+that|to\s+work\s+on)\s+(?P<justification>.+?))?\s*$",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"^(?:please\s+)?(?:i\s+)?(?:need|want|request|requesting|"
+            r"require)\s+(?:the\s+)?(?P<resource>.+?)\s+"
+            r"(?:access|permission)(?:\s+(?:for|because|so\s+that|to\s+work\s+on)\s+(?P<justification>.+?))?\s*$",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"^(?:please\s+)?(?:can|could|may)\s+i\s+(?:get|have)\s+"
+            r"(?:access|permission)\s+(?:to|for)\s+(?:the\s+)?"
+            r"(?P<resource>.+?)(?:\s+(?:for|because|so\s+that|to\s+work\s+on)\s+(?P<justification>.+?))?\s*$",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"^(?:please\s+)?(?:can|could|may)\s+i\s+(?:get|have)\s+"
+            r"(?:the\s+)?(?P<resource>.+?)\s+(?:access|permission)(?:\s+(?:for|because|so\s+that|to\s+work\s+on)\s+(?P<justification>.+?))?\s*$",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"^(?:please\s+)?(?:grant|give)\s+(?:me\s+)?"
+            r"(?:access|permission)\s+(?:to|for)\s+(?:the\s+)?"
+            r"(?P<resource>.+?)(?:\s+(?:for|because|so\s+that|to\s+work\s+on)\s+(?P<justification>.+?))?\s*$",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"^(?:please\s+)?(?:grant|give)\s+me\s+(?:the\s+)?"
+            r"(?P<resource>.+?)\s+(?:access|permission)(?:\s+(?:for|because|so\s+that|to\s+work\s+on)\s+(?P<justification>.+?))?\s*$",
+            re.IGNORECASE,
+        ),
+    ]
+
+    # Information questions about access stay Q&A, never tickets.
+    _ACCESS_INFO_MARKERS = (
+        "policy", "how do i", "how to", "what is", "what's",
+        "who can", "who approves", "process for",
+    )
+
+    @classmethod
+    def parse_access_request(cls, query: str) -> dict | None:
+        """Return {resource, justification} for an access request.
+
+        Returns None for policy/information questions and anything
+        that is not an explicit request, so those stay KB Q&A.
+        """
+        text = (query or "").strip().rstrip("?.!").strip()
+        if not text:
+            return None
+        lowered = text.lower()
+        if any(marker in lowered for marker in cls._ACCESS_INFO_MARKERS):
+            return None
+        for pattern in cls._ACCESS_PATTERNS:
+            match = pattern.match(text)
+            if not match:
+                continue
+            tail = (match.group("resource") or "").strip()
+            resource, split_justification = cls._split_justification(tail)
+            justification = (
+                (match.group("justification") or "").strip(" ,")
+                or split_justification
+            )
+            resource = resource.strip(" ,").removesuffix(" please").strip()
+            if not resource or resource.lower() in {
+                "access", "permission", "help", "it",
+            }:
+                return None
+            return {
+                "resource": resource,
+                "justification": justification,
+            }
+        return None
+
+    @staticmethod
+    def _split_justification(tail: str) -> tuple[str, str | None]:
+        """Split 'SharePoint for the Q1 project' into system + reason."""
+        match = re.search(
+            r"\s+(?:for|because|so\s+that|to\s+work\s+on)\s+",
+            tail,
+            flags=re.IGNORECASE,
+        )
+        if not match:
+            return tail, None
+        resource = tail[:match.start()].strip()
+        justification = tail[match.end():].strip(" ,")
+        if not resource or not justification:
+            return tail, None
+        return resource, justification
 
     def answer(self, query: str, user: dict) -> str:
         from approvals_23 import list_approvals
@@ -395,34 +492,38 @@ class ITAgent(BaseAgent):
                 return "No pending approval requests."
             lines = [f"{len(pending)} pending request(s):"]
             for a in pending:
-                lines.append(f"- {a['id']}: {a['requester']} wants access to '{a['resource']}'")
+                line = (
+                    f"- {a['id']}: {a['requester']} wants access "
+                    f"to '{a['resource']}'"
+                )
+                if a.get("details"):
+                    line += f" ({a['details']})"
+                lines.append(line)
             return "\n".join(lines)
 
         # Employee asking for access -> create an approval ticket via tool
-        if any(kw in q for kw in self.ACCESS_KEYWORDS):
-            resource = self._extract_resource(query)
-            self.last_tools.append("create_access_ticket")
-            result = execute_tool(
-                "create_access_ticket", user=user, resource=resource
+        parsed = self.parse_access_request(query)
+        if parsed:
+            resource = parsed["resource"]
+            justification = parsed["justification"]
+            details = (
+                f"Justification: {justification}" if justification else None
             )
+            self.last_tools.append("create_access_ticket")
+            tool_args = {"user": user, "resource": resource}
+            if details:
+                tool_args["details"] = details
+            result = execute_tool("create_access_ticket", **tool_args)
             ticket = result["ticket"]
+            reason = f" for {justification}" if justification else ""
             return (
-                f"Access request submitted for '{resource}'. "
+                f"Access request submitted for '{resource}'{reason}. "
                 f"Ticket {ticket['id']} is pending approval from an IT admin. "
                 f"You'll be notified once a decision is made."
             )
 
         # Anything else -> normal KB-grounded answer
         return super().answer(query, user)
-
-    @staticmethod
-    def _extract_resource(query: str) -> str:
-        q = query.lower()
-        for marker in ["access to the ", "access to ", "access ", "permission for "]:
-            if marker in q:
-                tail = query[q.index(marker) + len(marker):].strip()
-                return tail.rstrip("?.!,").strip() or "requested resource"
-        return "requested resource"
 
 
 class AutomationAgent(BaseAgent):

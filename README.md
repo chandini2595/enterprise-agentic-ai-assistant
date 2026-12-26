@@ -27,7 +27,7 @@ every answer carries an auditable **trace** of how it was produced.
 | **Identify opportunity** | Automation agent + `POST /opportunities` score a process (volume, minutes, error rate, systems) into hours saved, a 0–100 priority score, and a recommendation band |
 | **Design** | LangGraph `StateGraph` orchestrator + specialist agent nodes with structured tool schemas; human-in-the-loop controls designed in, not bolted on |
 | **Integrate** | Connectors for Workday (HR data), ServiceNow (tickets/approvals), SharePoint (documents/access), with `GET /integrations` health checks |
-| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 270-test pytest suite |
+| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 279-test pytest suite |
 | **Deploy** | FastAPI service + chat UI, deployed on Vercel; Docker image included |
 | **Monitor** | Admin-only monitoring: adoption analytics, per-agent performance, and an unanswered-request queue so admins can follow up with people who got no answer |
 | **Responsible AI** | PII masking before the LLM, RBAC by role, cross-employee data guard, least-privilege connectors, human approval for writes, full answer trace |
@@ -62,8 +62,8 @@ every answer carries an auditable **trace** of how it was produced.
 - **Opportunity scoring** — deterministic hours-saved and priority model with
   stated assumptions (automation absorbs 70% of handling time; exceptions
   stay human), via chat or the UI mini-form / `POST /opportunities`
-- **Evaluation harness** — 35 golden cases; measured pass rate **100%
-  (35/35)**: routing 12/12, guardrails 7/7, task completion 16/16
+- **Evaluation harness** — 38 golden cases; measured pass rate **100%
+  (38/38)**: routing 12/12, guardrails 7/7, task completion 19/19
   (including state-isolated leave-request and chat-raised
   HR/Legal/Automation/General request cases)
 - **Session-based login** — role resolved server-side, never trusted from the UI
@@ -94,8 +94,8 @@ every answer carries an auditable **trace** of how it was produced.
   (estimate: ~10 minutes per auto-answered request)
 - **Raise in Assistant, track in Requests** — requests are raised in
   chat, not a form: "Request leave from 2026-12-29 to 2027-01-02",
-  "I need access to SharePoint", "I need HR help with benefits
-  enrollment", "Raise a legal request about contract review",
+  "I need SharePoint access for the Q1 planning project",
+  "I need HR help with benefits enrollment", "Raise a legal request about contract review",
   "Automation idea: automate invoice approvals", "General request: …".
   Explicit help/request phrasing creates a routed record (policy
   questions like "what is our benefits policy?" stay Q&A and create
@@ -167,12 +167,15 @@ every answer carries an auditable **trace** of how it was produced.
    approves/completes/rejects it inline; Priya gets a decision
    notification and the tracked status updates
 3. **Legal policy with citation** — "What is our NDA policy?" (manager/admin role)
-4. **IT access with approval** — "I need access to SharePoint", then approve
-   the ticket as the IT admin
+4. **IT access with approval** — "I need SharePoint access for the
+   Q1 planning project" (system + justification captured on the
+   ticket; "can I get access to GitHub" works too, while policy
+   questions stay Q&A), then approve the ticket as the IT admin
+   (Sam) from the sidebar Tasks tab
 5. **Automation assessment** — "Assess automating invoice approvals" or use
    the Automation opportunity form in the Automation tab
 6. **Evaluation** — log in as an admin and open the Admin tab; "Run
-   evaluation": 35/35 golden cases
+   evaluation": 35/38 golden cases
 7. **Admin follow-up** — as an employee ask something unanswerable (e.g.
    "what is our policy"), then log in as an admin: the Admin tab lists you
    in the unanswered queue with the masked question and reason; resolve it
@@ -441,7 +444,7 @@ against mock connectors and a mock LLM by default.
 ## Run tests and evaluation
 
 ```bash
-pytest -q        # 270 tests
+pytest -q        # 279 tests
 ```
 
 Or, once logged in as an admin, open `GET /eval` for the golden-case harness result.

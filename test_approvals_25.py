@@ -100,3 +100,57 @@ class TestITAgentApprovalFlow:
         reply = agent.answer("show pending approval requests", admin)
         assert "1 pending request" in reply
         assert "Finance SharePoint" in reply
+
+    @pytest.mark.parametrize(
+        "query,resource,justification",
+        [
+            (
+                "I need SharePoint access for the Q1 planning project",
+                "SharePoint",
+                "the Q1 planning project",
+            ),
+            ("I need access to SharePoint", "SharePoint", None),
+            (
+                "request access to Jira for sprint tracking",
+                "Jira",
+                "sprint tracking",
+            ),
+            ("can I get access to GitHub", "GitHub", None),
+            (
+                "can I get GitHub access for the migration",
+                "GitHub",
+                "the migration",
+            ),
+        ],
+    )
+    def test_access_request_phrasing_variants_create_tickets(
+        self, query, resource, justification
+    ):
+        agent = ITAgent()
+        user = {"name": "Priya", "role": "employee", "employee_id": "E1001"}
+        reply = agent.answer(query, user)
+        assert "Access request submitted" in reply
+        assert "pending approval" in reply.lower()
+        pending = approvals_23.list_approvals(status="pending")
+        assert len(pending) == 1
+        assert pending[0]["resource"] == resource
+        if justification:
+            assert justification in reply
+            assert justification in pending[0]["details"]
+        else:
+            assert pending[0]["details"] is None
+
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "what is SharePoint policy",
+            "what is our SharePoint access policy",
+            "how do I request access to SharePoint",
+        ],
+    )
+    def test_access_policy_questions_create_no_ticket(self, query):
+        agent = ITAgent()
+        user = {"name": "Priya", "role": "employee", "employee_id": "E1001"}
+        reply = agent.answer(query, user)
+        assert "Access request submitted" not in reply
+        assert approvals_23.list_approvals() == []

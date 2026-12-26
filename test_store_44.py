@@ -250,7 +250,7 @@ def test_eval_does_not_pollute_persistent_store(fake_store):
 
     from eval_28 import run_evaluation
     result = run_evaluation()
-    assert result["passed"] == result["total"] == 35
+    assert result["passed"] == result["total"] == 38
     assert fake_store.db == before  # no collection was rewritten
 
     _wipe_memory_to_seed()

@@ -297,3 +297,18 @@ console.log("PERSONALIZATION_OK");
     )
     assert result.returncode == 0, result.stderr
     assert "PERSONALIZATION_OK" in result.stdout
+
+
+def test_nav_clicks_use_delegation_and_badge_never_intercepts():
+    # Live failure: Sam (it_admin) clicking sidebar Tasks did not
+    # switch views, while #tasks hash worked. Nav clicks are now
+    # delegated on the container via closest(), and badge/icon
+    # children are pointer-events:none so the anchor is the target.
+    assert 'document.querySelector(".nav").addEventListener("click"' in UI
+    assert 'e.target.closest("a[data-tab]")' in UI
+    assert ".nav a svg, .nav a .nav-badge, .nav a .nav-count-badge" in UI
+    assert "pointer-events: none" in UI
+    # Every tab link carries data-tab for the delegated handler.
+    for tab in ("assistant", "automation", "requests", "tasks",
+                "admin", "tracing"):
+        assert f'data-tab="{tab}"' in UI

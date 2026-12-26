@@ -153,8 +153,10 @@ def _create_routed_request(
         raise ToolError(str(e))
 
 
-def _create_access_ticket(user: dict, resource: str) -> dict:
-    ticket = create_approval(user, resource)
+def _create_access_ticket(
+    user: dict, resource: str, details: str | None = None
+) -> dict:
+    ticket = create_approval(user, resource, details=details)
     return {"ticket": ticket, "status": ticket["status"]}
 
 
@@ -384,6 +386,7 @@ TOOLS: dict[str, dict] = {
             {
                 "user": {"type": "object"},
                 "resource": {"type": "string"},
+                "details": {"type": "string"},
             },
             ["user", "resource"],
         ),
