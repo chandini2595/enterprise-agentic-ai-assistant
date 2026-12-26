@@ -3,6 +3,7 @@
   ui_20.html
   ----------
   Chat UI with login. Served by FastAPI at /.
+  Single file, no external CDNs/fonts (system font stack).
 
   Flow:
     1. Page loads -> check localStorage for a session token.
@@ -21,17 +22,43 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Enterprise Agentic AI Assistant</title>
   <style>
+    :root {
+      --indigo-950: #1e1b4b; --indigo-900: #312e81; --indigo-700: #4338ca;
+      --indigo-600: #4f46e5; --violet-600: #7c3aed; --indigo-100: #e0e7ff;
+      --indigo-50: #eef2ff; --slate-900: #0f172a; --slate-700: #334155;
+      --slate-500: #64748b; --slate-400: #94a3b8; --slate-200: #e2e8f0;
+      --slate-100: #f1f5f9; --bg: #eef1f8; --card: #ffffff;
+      --green-700: #047857; --green-100: #d1fae5;
+      --red-700: #b91c1c; --red-100: #fee2e2; --red-50: #fef2f2;
+      --amber-700: #b45309; --amber-100: #fef3c7;
+      --purple-700: #6d28d9; --purple-100: #ede9fe;
+      --radius: 16px;
+      --shadow: 0 1px 2px rgba(15,23,42,.05), 0 8px 24px -12px rgba(15,23,42,.14);
+      --shadow-lg: 0 24px 48px -16px rgba(30,27,75,.35);
+    }
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      background: #f3f4f6;
-      color: #111827;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+                   "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--slate-900);
       height: 100vh;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
+      -webkit-font-smoothing: antialiased;
     }
+    button, input { font: inherit; }
+    :focus-visible {
+      outline: 2px solid var(--indigo-600);
+      outline-offset: 2px;
+    }
+    .admin-only { display: none; }
+    .hint { font-size: 11.5px; color: var(--slate-500); margin-top: 6px; line-height: 1.5; }
 
     /* ----------------------------------------------------------------
        Login screen
@@ -41,292 +68,636 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: linear-gradient(135deg, #1f2937 0%, #111827 100%);
+      padding: 24px 16px;
+      overflow-y: auto;
+      background:
+        radial-gradient(720px 420px at 15% 10%, rgba(124,58,237,.45), transparent 60%),
+        radial-gradient(720px 480px at 85% 90%, rgba(79,70,229,.5), transparent 60%),
+        linear-gradient(135deg, var(--indigo-950) 0%, #1e293b 100%);
     }
     .login-card {
-      background: white;
-      padding: 32px;
+      background: var(--card);
+      padding: 36px 36px 28px;
+      border-radius: 20px;
+      width: 400px;
+      max-width: 100%;
+      box-shadow: var(--shadow-lg);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+    .brand-mark {
+      width: 44px; height: 44px; flex: none;
       border-radius: 12px;
-      width: 360px;
-      box-shadow: 0 20px 25px -5px rgba(0,0,0,0.3);
+      background: linear-gradient(135deg, var(--indigo-600), var(--violet-600));
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 8px 16px -6px rgba(79,70,229,.55);
     }
-    .login-card h1 {
-      font-size: 20px;
-      margin-bottom: 6px;
-    }
-    .login-card .subtitle {
-      color: #6b7280;
-      font-size: 13px;
-      margin-bottom: 20px;
-    }
+    .brand-mark svg { width: 26px; height: 26px; }
+    .login-card h1 { font-size: 21px; font-weight: 700; letter-spacing: -.01em; }
+    .login-card .subtitle { color: var(--slate-500); font-size: 13.5px; margin-top: 2px; }
     .login-card label {
       display: block;
-      font-size: 12px;
-      font-weight: 600;
-      color: #374151;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      margin: 12px 0 6px;
+      font-size: 11.5px; font-weight: 700; color: var(--slate-700);
+      text-transform: uppercase; letter-spacing: .06em;
+      margin: 16px 0 6px;
     }
     .login-card input {
       width: 100%;
-      padding: 10px 12px;
-      border: 1px solid #d1d5db;
-      border-radius: 8px;
+      padding: 11px 13px;
+      border: 1px solid var(--slate-200);
+      border-radius: 10px;
       font-size: 14px;
+      background: #fbfcfe;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .login-card input:focus {
+      border-color: var(--indigo-600);
+      box-shadow: 0 0 0 3px rgba(79,70,229,.16);
       outline: none;
     }
-    .login-card input:focus { border-color: #2563eb; }
-    .login-card button {
+    .login-card button[type="submit"] {
       width: 100%;
-      margin-top: 20px;
+      margin-top: 22px;
       padding: 12px;
-      background: #2563eb;
-      color: white;
+      background: linear-gradient(135deg, var(--indigo-600), var(--violet-600));
+      color: #fff;
       border: none;
-      border-radius: 8px;
+      border-radius: 10px;
       font-weight: 600;
       cursor: pointer;
-      font-size: 14px;
+      font-size: 14.5px;
+      box-shadow: 0 8px 16px -8px rgba(79,70,229,.7);
+      transition: filter .15s, transform .05s;
     }
-    .login-card button:hover { background: #1d4ed8; }
+    .login-card button[type="submit"]:hover { filter: brightness(1.08); }
+    .login-card button[type="submit"]:active { transform: translateY(1px); }
     .login-error {
-      color: #991b1b;
-      background: #fef2f2;
+      color: var(--red-700);
+      background: var(--red-50);
       border: 1px solid #fecaca;
-      padding: 8px 12px;
-      border-radius: 6px;
-      margin-top: 12px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      margin-top: 14px;
       font-size: 13px;
       display: none;
     }
     .demo-users {
-      margin-top: 20px;
-      padding: 12px;
-      background: #f9fafb;
-      border-radius: 6px;
-      font-size: 11px;
-      color: #6b7280;
-      line-height: 1.6;
+      margin-top: 24px;
+      border: 1px solid var(--slate-200);
+      border-radius: 12px;
+      overflow: hidden;
     }
-    .demo-users b { color: #374151; }
+    .demo-users .demo-head {
+      background: var(--slate-100);
+      padding: 8px 14px;
+      font-size: 11px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: .06em;
+      color: var(--slate-700);
+    }
+    .demo-users table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .demo-users td { padding: 7px 14px; color: var(--slate-700); border-top: 1px solid var(--slate-100); }
+    .demo-users tr:first-child td { border-top: none; }
+    .demo-users tr[data-user] { cursor: pointer; }
+    .demo-users tr[data-user]:hover td { background: var(--indigo-50); }
+    .demo-users .cred { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--slate-900); }
+    .demo-users .role-cell { text-align: right; }
+    .role-pill {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 10.5px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: .04em;
+      background: var(--indigo-100); color: var(--indigo-700);
+    }
+    .role-pill.admin { background: var(--purple-100); color: var(--purple-700); }
 
     /* ----------------------------------------------------------------
-       Main app (post-login)
+       App shell: sidebar + content
     ---------------------------------------------------------------- */
-    #appScreen { flex: 1; display: none; flex-direction: column; }
-    header {
-      background: #1f2937;
-      color: white;
-      padding: 14px 24px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
+    #appScreen { flex: 1; display: none; flex-direction: row; min-height: 0; }
+
+    .sidebar {
+      width: 252px; flex: none;
+      display: flex; flex-direction: column;
+      padding: 22px 16px 16px;
+      color: #e0e7ff;
+      background:
+        radial-gradient(420px 300px at 0% 0%, rgba(124,58,237,.5), transparent 65%),
+        linear-gradient(180deg, var(--indigo-950), #171433 70%);
     }
-    header h1 { font-size: 17px; font-weight: 600; }
-    header .subtitle { font-size: 11px; color: #9ca3af; margin-top: 2px; }
-    .user-pill {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      background: #374151;
-      padding: 6px 12px;
-      border-radius: 20px;
-      font-size: 13px;
+    .sidebar .brand { margin-bottom: 6px; padding: 0 6px; }
+    .sidebar .brand-name { font-size: 15.5px; font-weight: 700; color: #fff; line-height: 1.25; }
+    .sidebar .brand-sub { font-size: 11.5px; color: #a5b4fc; margin-top: 2px; }
+    .nav { margin-top: 26px; display: flex; flex-direction: column; gap: 4px; }
+    .nav-label {
+      font-size: 10.5px; font-weight: 700; letter-spacing: .09em;
+      text-transform: uppercase; color: #818cf8;
+      padding: 0 10px; margin-bottom: 6px;
     }
-    .user-pill .role-tag {
-      background: #4b5563;
-      color: #d1d5db;
-      padding: 2px 8px;
+    .nav a {
+      display: flex; align-items: center; gap: 10px;
+      padding: 9px 10px;
       border-radius: 10px;
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.4px;
+      color: #c7d2fe;
+      text-decoration: none;
+      font-size: 13.5px; font-weight: 550;
+      transition: background .15s, color .15s;
+    }
+    .nav a:hover { background: rgba(255,255,255,.08); color: #fff; }
+    .nav a.active { background: rgba(255,255,255,.13); color: #fff; }
+    .nav a svg { width: 17px; height: 17px; flex: none; opacity: .9; }
+    .sidebar-spacer { flex: 1; }
+    .guardrail-note {
+      margin: 0 2px 14px;
+      padding: 12px;
+      border: 1px solid rgba(165,180,252,.28);
+      border-radius: 12px;
+      background: rgba(255,255,255,.05);
+      font-size: 11.5px; line-height: 1.55; color: #c7d2fe;
+    }
+    .guardrail-note b { color: #fff; }
+    .user-card {
+      display: flex; align-items: center; gap: 10px;
+      padding: 12px;
+      border-radius: 14px;
+      background: rgba(255,255,255,.07);
+      border: 1px solid rgba(165,180,252,.22);
+    }
+    .avatar {
+      width: 38px; height: 38px; flex: none;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #818cf8, var(--violet-600));
+      color: #fff; font-weight: 700; font-size: 14px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .user-meta { flex: 1; min-width: 0; }
+    .user-meta .name {
+      font-size: 13.5px; font-weight: 650; color: #fff;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .user-meta .role-tag {
+      display: inline-block; margin-top: 2px;
+      font-size: 10px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: .05em;
+      color: #c7d2fe;
     }
     .logout-btn {
+      flex: none;
       background: transparent;
-      color: #9ca3af;
-      border: 1px solid #4b5563;
-      padding: 6px 12px;
-      border-radius: 6px;
-      font-size: 12px;
+      color: #c7d2fe;
+      border: 1px solid rgba(165,180,252,.4);
+      padding: 6px 11px;
+      border-radius: 8px;
+      font-size: 12px; font-weight: 600;
       cursor: pointer;
-      margin-left: 10px;
+      transition: background .15s, color .15s;
     }
-    .logout-btn:hover { background: #374151; color: white; }
+    .logout-btn:hover { background: rgba(255,255,255,.12); color: #fff; }
 
-    .main {
-      flex: 1;
+    .content {
+      flex: 1; min-width: 0;
+      overflow-y: auto;
+      padding: 26px 28px 32px;
+      background:
+        radial-gradient(900px 420px at 80% -10%, rgba(124,58,237,.10), transparent 60%),
+        linear-gradient(180deg, #f4f6fc, var(--bg));
+    }
+    .topbar {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 16px; margin-bottom: 20px;
+    }
+    .topbar h1 { font-size: 23px; font-weight: 750; letter-spacing: -.015em; }
+    .topbar .subtitle { color: var(--slate-500); font-size: 13.5px; margin-top: 3px; }
+    .status-pill {
+      flex: none;
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      background: #fff;
+      border: 1px solid var(--slate-200);
+      box-shadow: var(--shadow);
+      font-size: 12px; font-weight: 650; color: var(--slate-700);
+      white-space: nowrap;
+    }
+    .status-pill .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 0 3px rgba(16,185,129,.18);
+    }
+
+    .grid {
       display: grid;
-      grid-template-columns: 1fr 320px;
-      gap: 16px;
-      padding: 16px;
-      overflow: hidden;
+      grid-template-columns: minmax(0, 1fr) 368px;
+      gap: 20px;
+      align-items: start;
     }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--slate-200);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+    .card-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px;
+      padding: 16px 20px 0;
+    }
+    .card-head h2 { font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+    .card-head .card-sub { font-size: 12px; color: var(--slate-500); margin-top: 2px; }
+    .card-body { padding: 16px 20px 20px; }
+    .right-col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 
+    /* ----------------------------------------------------------------
+       Chat
+    ---------------------------------------------------------------- */
     .chat-panel {
-      background: white;
-      border-radius: 10px;
-      display: flex;
-      flex-direction: column;
+      display: flex; flex-direction: column;
+      height: calc(100vh - 152px);
+      min-height: 540px;
       overflow: hidden;
-      box-shadow: 0 1px 2px rgba(0,0,0,0.05);
     }
     .messages {
-      flex: 1;
+      flex: 1; min-height: 0;
       overflow-y: auto;
-      padding: 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
+      padding: 22px 22px 8px;
+      display: flex; flex-direction: column; gap: 14px;
+      scroll-behavior: smooth;
     }
     .msg {
-      max-width: 75%;
-      padding: 12px 14px;
-      border-radius: 12px;
-      line-height: 1.45;
+      max-width: 78%;
+      padding: 12px 15px;
+      border-radius: 16px;
+      line-height: 1.55;
       font-size: 14px;
+      white-space: pre-wrap;
+      word-break: break-word;
     }
     .msg.user {
       align-self: flex-end;
-      background: #2563eb;
-      color: white;
-      border-bottom-right-radius: 4px;
+      background: linear-gradient(135deg, var(--indigo-600), var(--violet-600));
+      color: #fff;
+      border-bottom-right-radius: 5px;
+      box-shadow: 0 8px 18px -10px rgba(79,70,229,.8);
     }
     .msg.bot {
       align-self: flex-start;
-      background: #f3f4f6;
-      border-bottom-left-radius: 4px;
+      background: #fff;
+      border: 1px solid var(--slate-200);
+      border-bottom-left-radius: 5px;
+      box-shadow: 0 1px 2px rgba(15,23,42,.04);
     }
     .msg.denied {
-      background: #fef2f2;
-      color: #991b1b;
+      background: var(--red-50);
+      color: #7f1d1d;
       border: 1px solid #fecaca;
     }
-    .msg .meta {
-      display: flex;
-      gap: 6px;
-      margin-top: 8px;
-      flex-wrap: wrap;
-    }
+    .msg .meta { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
     .badge {
-      font-size: 10px;
-      font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.3px;
+      font-size: 10px; font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      text-transform: uppercase; letter-spacing: .04em;
     }
-    .badge.dept { background: #dbeafe; color: #1e40af; }
-    .badge.pii  { background: #fef3c7; color: #92400e; }
-    .badge.ok   { background: #d1fae5; color: #065f46; }
-    .badge.denied { background: #fee2e2; color: #991b1b; }
+    .badge.dept { background: var(--indigo-100); color: var(--indigo-700); }
+    .badge.pii { background: var(--amber-100); color: var(--amber-700); }
+    .badge.ok { background: var(--green-100); color: var(--green-700); }
+    .badge.denied { background: var(--red-100); color: var(--red-700); }
+    .badge.no_answer { background: var(--amber-100); color: var(--amber-700); }
+    .badge.low_confidence { background: var(--purple-100); color: var(--purple-700); }
     .empty-state {
-      color: #9ca3af;
-      font-size: 13px;
+      margin: auto;
+      max-width: 460px;
       text-align: center;
-      padding: 40px 20px;
+      color: var(--slate-500);
+      font-size: 13.5px;
       line-height: 1.7;
+      padding: 32px 20px;
+    }
+    .empty-state .empty-mark {
+      width: 52px; height: 52px; margin: 0 auto 14px;
+      border-radius: 16px;
+      background: var(--indigo-50);
+      border: 1px solid var(--indigo-100);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .empty-state .empty-mark svg { width: 28px; height: 28px; }
+    .empty-state .empty-title { font-size: 15px; font-weight: 700; color: var(--slate-900); margin-bottom: 4px; }
+    .empty-state .example {
+      display: block;
+      margin-top: 8px;
+      padding: 8px 12px;
+      background: #fbfcfe;
+      border: 1px solid var(--slate-200);
+      border-radius: 10px;
+      color: var(--slate-700);
+      font-size: 13px;
     }
 
+    details.trace {
+      margin-top: 12px;
+      border: 1px solid var(--slate-200);
+      border-radius: 12px;
+      background: #fbfcfe;
+      padding: 10px 14px 12px;
+    }
+    details.trace summary {
+      cursor: pointer;
+      font-size: 12.5px; font-weight: 700; color: var(--indigo-700);
+      list-style: none;
+      display: flex; align-items: center; gap: 7px;
+    }
+    details.trace summary::-webkit-details-marker { display: none; }
+    details.trace summary::before {
+      content: "▸"; font-size: 11px; color: var(--indigo-600);
+      transition: transform .15s;
+    }
+    details.trace[open] summary::before { transform: rotate(90deg); }
+    .trace-steps { margin-top: 10px; }
+    .trace-step {
+      font-size: 12px; color: var(--slate-700); line-height: 1.55;
+      padding: 5px 0 5px 20px;
+      position: relative;
+    }
+    .trace-step::before {
+      content: "";
+      position: absolute; left: 4px; top: 11px;
+      width: 7px; height: 7px; border-radius: 50%;
+      background: #fff;
+      border: 2px solid var(--indigo-600);
+    }
+    .trace-step::after {
+      content: "";
+      position: absolute; left: 7px; top: 20px; bottom: -4px;
+      width: 1.5px;
+      background: var(--indigo-100);
+    }
+    .trace-step:last-child::after { display: none; }
+    .trace-step b { color: var(--slate-900); font-weight: 650; }
+
+    .chips {
+      display: flex; flex-wrap: wrap; gap: 8px;
+      padding: 12px 18px 4px;
+    }
+    .chip {
+      border: 1px solid var(--indigo-100);
+      background: var(--indigo-50);
+      color: var(--indigo-700);
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 12.5px; font-weight: 600;
+      cursor: pointer;
+      transition: background .15s, border-color .15s, transform .05s;
+    }
+    .chip:hover { background: var(--indigo-100); border-color: #c7d2fe; }
+    .chip:active { transform: translateY(1px); }
     .form-area {
-      border-top: 1px solid #e5e7eb;
-      padding: 14px 16px;
-      background: #fafafa;
+      padding: 14px 18px 18px;
       display: grid;
-      grid-template-columns: 1fr 100px;
-      gap: 8px;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
     }
     .form-area input {
-      padding: 10px 12px;
-      border: 1px solid #d1d5db;
-      border-radius: 8px;
+      padding: 12px 16px;
+      border: 1px solid var(--slate-200);
+      border-radius: 999px;
       font-size: 14px;
+      background: #fbfcfe;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .form-area input:focus {
+      border-color: var(--indigo-600);
+      box-shadow: 0 0 0 3px rgba(79,70,229,.16);
       outline: none;
     }
-    .form-area input:focus { border-color: #2563eb; }
     .form-area button {
-      background: #2563eb;
-      color: white;
+      background: linear-gradient(135deg, var(--indigo-600), var(--violet-600));
+      color: #fff;
       border: none;
-      border-radius: 8px;
-      padding: 10px 16px;
-      font-size: 14px;
-      font-weight: 600;
+      border-radius: 999px;
+      padding: 12px 26px;
+      font-size: 14px; font-weight: 650;
       cursor: pointer;
+      box-shadow: 0 8px 16px -8px rgba(79,70,229,.7);
+      transition: filter .15s;
     }
-    .form-area button:disabled { background: #9ca3af; cursor: not-allowed; }
+    .form-area button:hover { filter: brightness(1.08); }
+    .form-area button:disabled { background: var(--slate-400); box-shadow: none; cursor: not-allowed; }
 
-    .analytics-panel {
-      background: white;
-      border-radius: 10px;
-      padding: 20px;
-      overflow-y: auto;
-      box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+    /* ----------------------------------------------------------------
+       Right column: analytics, automation, admin
+    ---------------------------------------------------------------- */
+    .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+    .stat-card {
+      border: 1px solid var(--slate-200);
+      border-radius: 14px;
+      padding: 14px 16px;
+      background: linear-gradient(180deg, #fbfcfe, #f6f8fd);
     }
-    .analytics-panel h2 {
-      font-size: 14px;
-      font-weight: 600;
-      margin-bottom: 16px;
-      color: #374151;
-    }
-    .stat {
-      margin-bottom: 14px;
-      padding-bottom: 14px;
-      border-bottom: 1px solid #f3f4f6;
-    }
-    .stat:last-child { border-bottom: none; }
     .stat-label {
-      font-size: 11px;
-      text-transform: uppercase;
-      color: #6b7280;
-      letter-spacing: 0.5px;
-      margin-bottom: 4px;
+      font-size: 10.5px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: .06em;
+      color: var(--slate-500);
     }
-    .stat-value { font-size: 22px; font-weight: 700; }
+    .stat-value { font-size: 28px; font-weight: 800; letter-spacing: -.02em; margin-top: 4px; color: var(--slate-900); }
+    .stat-block { margin-top: 14px; }
+    .stat-block:first-of-type { margin-top: 0; }
     .stat-bar {
-      display: flex;
-      justify-content: space-between;
+      display: flex; justify-content: space-between; align-items: center;
       font-size: 13px;
-      padding: 4px 0;
-      color: #4b5563;
+      padding: 6px 0;
+      color: var(--slate-700);
+      border-bottom: 1px solid var(--slate-100);
     }
-    .stat-bar b { color: #111827; }
-    .hint { font-size: 11px; color: #9ca3af; margin-top: 4px; }
-    .msg { white-space: pre-wrap; }
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px 0; background: #fafafa; }
-    .chip { border: 1px solid #bfdbfe; background: #eff6ff; color: #1e40af;
-            border-radius: 999px; padding: 5px 11px; font-size: 12px; cursor: pointer; }
-    .chip:hover { background: #dbeafe; }
-    details.trace { margin-top: 10px; border-top: 1px dashed #d1d5db; padding-top: 8px; }
-    details.trace summary { cursor: pointer; font-size: 12px; font-weight: 600; color: #374151; }
-    .trace-step { font-size: 12px; color: #4b5563; padding: 3px 0 3px 14px; position: relative; }
-    .trace-step::before { content: "›"; position: absolute; left: 2px; color: #2563eb; font-weight: 700; }
-    .trace-step b { color: #111827; }
-    .opp-form label { display: block; font-size: 11px; font-weight: 600; color: #374151;
-                      text-transform: uppercase; letter-spacing: 0.4px; margin: 10px 0 4px; }
-    .opp-form input { width: 100%; padding: 8px 10px; border: 1px solid #d1d5db;
-                      border-radius: 8px; font-size: 13px; outline: none; }
-    .opp-form button { width: 100%; margin-top: 14px; padding: 10px; background: #2563eb;
-                       color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; }
-    .opp-result { margin-top: 12px; font-size: 13px; line-height: 1.55; color: #1f2937; }
-    .admin-only { display: none; }
-    .admin-panel { margin-top: 4px; }
-    .admin-panel h3 { font-size: 13px; font-weight: 700; color: #111827; margin: 14px 0 8px; }
-    .queue-item { border: 1px solid #fecaca; background: #fff7f7; border-radius: 8px;
-                  padding: 10px; margin-bottom: 8px; font-size: 12px; color: #374151; }
-    .queue-item .q-head { font-weight: 700; color: #991b1b; margin-bottom: 2px; }
-    .queue-item .q-query { color: #111827; margin: 4px 0; word-break: break-word; }
-    .queue-item .q-reason { color: #6b7280; }
-    .queue-item button { margin-top: 8px; background: #991b1b; color: white; border: none;
-                         border-radius: 6px; padding: 5px 10px; font-size: 12px;
-                         font-weight: 600; cursor: pointer; }
-    .queue-empty { font-size: 12px; color: #065f46; }
-    .perf-row { display: flex; justify-content: space-between; font-size: 12px;
-                padding: 4px 0; color: #4b5563; border-bottom: 1px solid #f3f4f6; }
-    .perf-row b { color: #111827; }
-    .admin-refresh { background: #1f2937; color: white; border: none; border-radius: 6px;
-                     padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .stat-bar:last-child { border-bottom: none; }
+    .stat-bar b {
+      color: var(--slate-900);
+      background: var(--slate-100);
+      border-radius: 999px;
+      padding: 1px 10px;
+      font-size: 12px;
+    }
+
+    .opp-form label {
+      display: block;
+      font-size: 11px; font-weight: 700; color: var(--slate-700);
+      text-transform: uppercase; letter-spacing: .05em;
+      margin: 13px 0 5px;
+    }
+    .opp-form label:first-child { margin-top: 0; }
+    .opp-form input {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid var(--slate-200);
+      border-radius: 10px;
+      font-size: 13.5px;
+      background: #fbfcfe;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .opp-form input:focus {
+      border-color: var(--indigo-600);
+      box-shadow: 0 0 0 3px rgba(79,70,229,.16);
+      outline: none;
+    }
+    .opp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+    .opp-form button {
+      width: 100%;
+      margin-top: 18px;
+      padding: 11px;
+      background: linear-gradient(135deg, var(--indigo-600), var(--violet-600));
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      font-weight: 650; font-size: 13.5px;
+      cursor: pointer;
+      box-shadow: 0 8px 16px -8px rgba(79,70,229,.7);
+      transition: filter .15s;
+    }
+    .opp-form button:hover { filter: brightness(1.08); }
+    .opp-result { margin-top: 14px; font-size: 13px; line-height: 1.6; color: var(--slate-700); }
+    .opp-result:not(:empty) {
+      background: var(--indigo-50);
+      border: 1px solid var(--indigo-100);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+
+    .admin-panel h3 {
+      font-size: 13px; font-weight: 750; color: var(--slate-900);
+      margin: 20px 0 10px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .admin-panel h3:first-of-type { margin-top: 0; }
+    .count-pill {
+      background: var(--amber-100); color: var(--amber-700);
+      border-radius: 999px;
+      padding: 1px 9px;
+      font-size: 11.5px; font-weight: 800;
+    }
+    .queue-item {
+      border: 1px solid var(--slate-200);
+      border-left: 4px solid var(--slate-400);
+      background: #fff;
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+      font-size: 12.5px; color: var(--slate-700);
+      box-shadow: 0 1px 2px rgba(15,23,42,.04);
+    }
+    .queue-item.q-no_answer { border-left-color: #f59e0b; background: #fffdf5; }
+    .queue-item.q-denied { border-left-color: #ef4444; background: #fffafa; }
+    .queue-item.q-low_confidence { border-left-color: #8b5cf6; background: #fcfaff; }
+    .queue-item .q-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-weight: 700; color: var(--slate-900); margin-bottom: 3px;
+    }
+    .q-status {
+      flex: none;
+      font-size: 10px; font-weight: 800;
+      text-transform: uppercase; letter-spacing: .04em;
+      padding: 3px 9px; border-radius: 999px;
+      background: var(--slate-100); color: var(--slate-700);
+    }
+    .q-status.no_answer { background: var(--amber-100); color: var(--amber-700); }
+    .q-status.denied { background: var(--red-100); color: var(--red-700); }
+    .q-status.low_confidence { background: var(--purple-100); color: var(--purple-700); }
+    .queue-item .q-when { color: var(--slate-500); font-size: 11.5px; }
+    .queue-item .q-query { color: var(--slate-900); margin: 7px 0 4px; word-break: break-word; line-height: 1.5; }
+    .queue-item .q-reason { color: var(--slate-500); line-height: 1.5; }
+    .queue-item button {
+      margin-top: 10px;
+      background: #fff;
+      color: var(--indigo-700);
+      border: 1px solid #c7d2fe;
+      border-radius: 8px;
+      padding: 6px 13px;
+      font-size: 12px; font-weight: 700;
+      cursor: pointer;
+      transition: background .15s;
+    }
+    .queue-item button:hover { background: var(--indigo-50); }
+    .queue-item button:disabled { opacity: .55; cursor: not-allowed; }
+    .queue-empty {
+      display: flex; align-items: center; gap: 9px;
+      font-size: 13px; font-weight: 600; color: var(--green-700);
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .queue-empty::before {
+      content: "✓";
+      flex: none;
+      width: 20px; height: 20px;
+      border-radius: 50%;
+      background: #10b981; color: #fff;
+      font-size: 12px; font-weight: 800;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .perf-row {
+      display: grid;
+      grid-template-columns: 86px 1fr auto;
+      align-items: center; gap: 10px;
+      font-size: 12.5px;
+      padding: 7px 0;
+      color: var(--slate-700);
+      border-bottom: 1px solid var(--slate-100);
+    }
+    .perf-row:last-child { border-bottom: none; }
+    .perf-row .perf-dept { font-weight: 700; color: var(--slate-900); font-size: 11.5px; letter-spacing: .02em; }
+    .perf-bar {
+      height: 7px; border-radius: 999px;
+      background: var(--slate-100);
+      overflow: hidden;
+    }
+    .perf-bar-fill {
+      height: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, var(--indigo-600), var(--violet-600));
+      min-width: 0;
+      transition: width .4s ease;
+    }
+    .perf-row b { color: var(--slate-900); font-weight: 650; white-space: nowrap; }
+    .perf-empty { font-size: 12.5px; color: var(--slate-500); padding: 4px 0; }
+    #tracingStatus { font-size: 12.5px; line-height: 1.6; color: var(--slate-700); }
+    #tracingStatus a { color: var(--indigo-700); font-weight: 650; }
+    .admin-refresh {
+      margin-top: 16px;
+      background: var(--slate-900);
+      color: #fff;
+      border: none;
+      border-radius: 9px;
+      padding: 9px 16px;
+      font-size: 12.5px; font-weight: 650;
+      cursor: pointer;
+      transition: filter .15s;
+    }
+    .admin-refresh:hover { filter: brightness(1.25); }
+    #adminError { color: var(--red-700); font-weight: 600; }
+
+    /* ----------------------------------------------------------------
+       Responsive
+    ---------------------------------------------------------------- */
+    @media (max-width: 1120px) {
+      .grid { grid-template-columns: minmax(0, 1fr); }
+      .chat-panel { height: 68vh; min-height: 480px; }
+    }
+    @media (max-width: 760px) {
+      #appScreen { flex-direction: column; }
+      .sidebar {
+        width: auto;
+        flex-direction: row; align-items: center;
+        padding: 12px 16px;
+        gap: 12px;
+      }
+      .sidebar .brand { margin: 0; padding: 0; flex: 1; min-width: 0; }
+      .sidebar .brand-sub, .nav, .guardrail-note, .sidebar-spacer { display: none; }
+      .user-card { padding: 6px 8px 6px 6px; }
+      .user-meta { display: none; }
+      .content { padding: 18px 14px 24px; }
+      .topbar { flex-direction: column; gap: 10px; }
+      .msg { max-width: 92%; }
+      .chat-panel { height: 72vh; min-height: 440px; }
+      .stat-grid { grid-template-columns: 1fr 1fr; }
+      .login-card { padding: 28px 22px 22px; }
+    }
   </style>
 </head>
 <body>
@@ -334,8 +705,20 @@
   <!-- ================= LOGIN ================= -->
   <div id="loginScreen">
     <div class="login-card">
-      <h1>Enterprise AI Assistant</h1>
-      <div class="subtitle">Sign in to continue</div>
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round">
+            <circle cx="12" cy="5" r="2.4" fill="#fff" stroke="none"/>
+            <circle cx="5" cy="18" r="2.4" fill="#fff" stroke="none"/>
+            <circle cx="19" cy="18" r="2.4" fill="#fff" stroke="none"/>
+            <path d="M12 7.4 6.2 15.9M12 7.4l5.8 8.5M7.4 18h9.2"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Enterprise AI Assistant</h1>
+          <div class="subtitle">Sign in to continue</div>
+        </div>
+      </div>
 
       <form id="loginForm">
         <label for="username">Username</label>
@@ -350,106 +733,217 @@
       </form>
 
       <div class="demo-users">
-        <b>Demo users</b><br>
-        priya / priya123 &nbsp;&middot;&nbsp; employee<br>
-        rahul / rahul123 &nbsp;&middot;&nbsp; manager<br>
-        meera / meera123 &nbsp;&middot;&nbsp; hr_admin<br>
-        alex / alex123 &nbsp;&middot;&nbsp; legal_admin<br>
-        sam / sam123 &nbsp;&middot;&nbsp; it_admin
+        <div class="demo-head">Demo users — click to fill</div>
+        <table>
+          <tr data-user="priya" data-pass="priya123">
+            <td class="cred">priya / priya123</td>
+            <td class="role-cell"><span class="role-pill">employee</span></td>
+          </tr>
+          <tr data-user="rahul" data-pass="rahul123">
+            <td class="cred">rahul / rahul123</td>
+            <td class="role-cell"><span class="role-pill">manager</span></td>
+          </tr>
+          <tr data-user="meera" data-pass="meera123">
+            <td class="cred">meera / meera123</td>
+            <td class="role-cell"><span class="role-pill admin">hr_admin</span></td>
+          </tr>
+          <tr data-user="alex" data-pass="alex123">
+            <td class="cred">alex / alex123</td>
+            <td class="role-cell"><span class="role-pill admin">legal_admin</span></td>
+          </tr>
+          <tr data-user="sam" data-pass="sam123">
+            <td class="cred">sam / sam123</td>
+            <td class="role-cell"><span class="role-pill admin">it_admin</span></td>
+          </tr>
+        </table>
       </div>
     </div>
   </div>
 
   <!-- ================= APP ================= -->
   <div id="appScreen">
-    <header>
-      <div>
-        <h1>Enterprise Agentic AI Assistant</h1>
-        <div class="subtitle">Multi-agent routing for HR, Legal, IT + automation, QA &amp; monitoring</div>
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round">
+            <circle cx="12" cy="5" r="2.4" fill="#fff" stroke="none"/>
+            <circle cx="5" cy="18" r="2.4" fill="#fff" stroke="none"/>
+            <circle cx="19" cy="18" r="2.4" fill="#fff" stroke="none"/>
+            <path d="M12 7.4 6.2 15.9M12 7.4l5.8 8.5M7.4 18h9.2"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">Enterprise Agentic AI</div>
+          <div class="brand-sub">Workflow Automation Suite</div>
+        </div>
       </div>
-      <div style="display:flex; align-items:center;">
-        <div class="user-pill">
-          <span id="userName">—</span>
+
+      <nav class="nav" aria-label="Sections">
+        <div class="nav-label">Workspace</div>
+        <a href="#chatPanel" class="active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5z"/></svg>
+          Assistant
+        </a>
+        <a href="#automationCard">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          Automation
+        </a>
+        <a href="#adminPanel" class="admin-only">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          Admin
+        </a>
+      </nav>
+
+      <div class="sidebar-spacer"></div>
+
+      <div class="guardrail-note">
+        <b>Responsible AI guardrails on</b><br>
+        PII masking · cross-employee protection · RBAC · human-in-the-loop approvals
+      </div>
+
+      <div class="user-card">
+        <div class="avatar" id="userInitials" aria-hidden="true">—</div>
+        <div class="user-meta">
+          <div class="name" id="userName">—</div>
           <span class="role-tag" id="userRole">—</span>
         </div>
         <button class="logout-btn" id="logoutBtn">Logout</button>
       </div>
-    </header>
+    </aside>
 
-    <div class="main">
-      <div class="chat-panel">
-        <div id="messages" class="messages">
-          <div class="empty-state" id="emptyState">
-            Ask a question below. Try:<br><br>
-            &ldquo;How many leave days do I have?&rdquo;<br>
-            &ldquo;Reset my password, email priya@acme.com&rdquo;<br>
-            &ldquo;What is our NDA policy?&rdquo;
+    <main class="content">
+      <header class="topbar">
+        <div>
+          <h1>Enterprise Agentic AI Assistant</h1>
+          <div class="subtitle">HR · Legal · IT · Automation — governed multi-agent workflow</div>
+        </div>
+        <div class="status-pill"><span class="dot"></span>LangGraph · Guardrails on</div>
+      </header>
+
+      <div class="grid">
+        <section class="card chat-panel" id="chatPanel" aria-label="Assistant chat">
+          <div id="messages" class="messages">
+            <div class="empty-state" id="emptyState">
+              <div class="empty-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="1.8" stroke-linecap="round">
+                  <circle cx="12" cy="5" r="2.4" fill="#4f46e5" stroke="none"/>
+                  <circle cx="5" cy="18" r="2.4" fill="#4f46e5" stroke="none"/>
+                  <circle cx="19" cy="18" r="2.4" fill="#4f46e5" stroke="none"/>
+                  <path d="M12 7.4 6.2 15.9M12 7.4l5.8 8.5M7.4 18h9.2"/>
+                </svg>
+              </div>
+              <div class="empty-title">How can the agents help?</div>
+              Ask a question below — the orchestrator routes it to the
+              right specialist through governed tools. Try:
+              <span class="example">&ldquo;How many leave days do I have?&rdquo;</span>
+              <span class="example">&ldquo;Reset my password, email priya@acme.com&rdquo;</span>
+              <span class="example">&ldquo;What is our NDA policy?&rdquo;</span>
+            </div>
           </div>
-        </div>
-        <div class="chips" id="chips">
-          <button type="button" class="chip" data-query="How many leave days do I have left?">Leave balance</button>
-          <button type="button" class="chip" data-query="What is our NDA policy?">NDA policy</button>
-          <button type="button" class="chip" data-query="I need access to SharePoint">SharePoint access request</button>
-          <button type="button" class="chip" data-query="Assess automating invoice approvals, 500 times per month, 20 minutes each, 8% error rate, 3 systems">Assess automating invoice approvals</button>
-          <button type="button" class="chip admin-only" id="chipEval">Run evaluation</button>
-          <button type="button" class="chip admin-only" id="chipMetrics">Show adoption metrics</button>
-        </div>
-        <form id="askForm" class="form-area">
-          <input id="query" placeholder="Ask a question..." required autocomplete="off">
-          <button type="submit" id="sendBtn">Send</button>
-        </form>
-      </div>
-
-      <div class="analytics-panel">
-        <h2 class="admin-only">Adoption Analytics (admin)</h2>
-        <div class="stat admin-only">
-          <div class="stat-label">Total requests handled</div>
-          <div class="stat-value" id="statTotal">0</div>
-        </div>
-        <div class="stat admin-only">
-          <div class="stat-label">Estimated minutes saved</div>
-          <div class="stat-value" id="statMinutes">0</div>
-          <div class="hint">~10 min per auto-answered ticket</div>
-        </div>
-        <div class="stat admin-only">
-          <div class="stat-label">By department</div>
-          <div id="statDept"></div>
-        </div>
-        <div class="stat admin-only">
-          <div class="stat-label">By status</div>
-          <div id="statStatus"></div>
-        </div>
-        <div class="stat">
-          <div class="stat-label">Automation opportunity</div>
-          <form id="oppForm" class="opp-form">
-            <label for="oppProcess">Process</label>
-            <input id="oppProcess" value="Invoice approvals" required>
-            <label for="oppVolume">Volume / month</label>
-            <input id="oppVolume" type="number" min="0" value="500" required>
-            <label for="oppMinutes">Minutes per task</label>
-            <input id="oppMinutes" type="number" min="0" value="20" required>
-            <label for="oppError">Error rate %</label>
-            <input id="oppError" type="number" min="0" max="100" value="8" required>
-            <label for="oppSystems">Systems involved</label>
-            <input id="oppSystems" type="number" min="1" value="3" required>
-            <button type="submit">Score opportunity</button>
+          <div class="chips" id="chips">
+            <button type="button" class="chip" data-query="How many leave days do I have left?">Leave balance</button>
+            <button type="button" class="chip" data-query="What is our NDA policy?">NDA policy</button>
+            <button type="button" class="chip" data-query="I need access to SharePoint">SharePoint access request</button>
+            <button type="button" class="chip" data-query="Assess automating invoice approvals, 500 times per month, 20 minutes each, 8% error rate, 3 systems">Assess automating invoice approvals</button>
+            <button type="button" class="chip admin-only" id="chipEval">Run evaluation</button>
+            <button type="button" class="chip admin-only" id="chipMetrics">Show adoption metrics</button>
+          </div>
+          <form id="askForm" class="form-area">
+            <input id="query" placeholder="Ask a question..." required autocomplete="off" aria-label="Ask a question">
+            <button type="submit" id="sendBtn">Send</button>
           </form>
-          <div id="oppResult" class="opp-result"></div>
-        </div>
-        <div class="stat admin-only admin-panel" id="adminPanel">
-          <div class="stat-label">Admin</div>
-          <h3>Unanswered requests — follow up (<span id="unansweredCount">0</span>)</h3>
-          <div id="unansweredQueue"></div>
-          <h3>Agent performance</h3>
-          <div id="agentPerformance"></div>
-          <h3>Agent tracing</h3>
-          <div id="tracingStatus" class="hint">Checking LangSmith tracing…</div>
-          <button type="button" class="admin-refresh" id="adminRefresh" style="margin-top:10px;">Refresh admin view</button>
-          <div class="hint" id="adminError" style="display:none; color:#b91c1c;"></div>
-          <div class="hint">Admin only. Queries shown PII-masked.</div>
+        </section>
+
+        <div class="right-col">
+          <section class="card admin-only" aria-label="Adoption analytics">
+            <div class="card-head">
+              <div>
+                <h2>Adoption Analytics</h2>
+                <div class="card-sub">Admin only · business outcomes</div>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="stat-grid">
+                <div class="stat-card">
+                  <div class="stat-label">Total requests handled</div>
+                  <div class="stat-value" id="statTotal">0</div>
+                </div>
+                <div class="stat-card">
+                  <div class="stat-label">Est. minutes saved</div>
+                  <div class="stat-value" id="statMinutes">0</div>
+                  <div class="hint">~10 min per auto-answered ticket</div>
+                </div>
+              </div>
+              <div class="stat-block">
+                <div class="stat-label">By department</div>
+                <div id="statDept"></div>
+              </div>
+              <div class="stat-block">
+                <div class="stat-label">By status</div>
+                <div id="statStatus"></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card" id="automationCard" aria-label="Automation opportunity">
+            <div class="card-head">
+              <div>
+                <h2>Automation Opportunity</h2>
+                <div class="card-sub">Score a manual process for agentic automation</div>
+              </div>
+            </div>
+            <div class="card-body">
+              <form id="oppForm" class="opp-form">
+                <label for="oppProcess">Process</label>
+                <input id="oppProcess" value="Invoice approvals" required>
+                <div class="opp-grid">
+                  <div>
+                    <label for="oppVolume">Volume / month</label>
+                    <input id="oppVolume" type="number" min="0" value="500" required>
+                  </div>
+                  <div>
+                    <label for="oppMinutes">Minutes per task</label>
+                    <input id="oppMinutes" type="number" min="0" value="20" required>
+                  </div>
+                  <div>
+                    <label for="oppError">Error rate %</label>
+                    <input id="oppError" type="number" min="0" max="100" value="8" required>
+                  </div>
+                  <div>
+                    <label for="oppSystems">Systems involved</label>
+                    <input id="oppSystems" type="number" min="1" value="3" required>
+                  </div>
+                </div>
+                <button type="submit">Score opportunity</button>
+              </form>
+              <div id="oppResult" class="opp-result"></div>
+            </div>
+          </section>
+
+          <section class="card admin-only admin-panel" id="adminPanel" aria-label="Admin">
+            <div class="card-head">
+              <div>
+                <h2>Admin</h2>
+                <div class="card-sub">Follow-up queue · agent performance · tracing</div>
+              </div>
+            </div>
+            <div class="card-body">
+              <h3>Unanswered requests — follow up
+                <span class="count-pill" id="unansweredCount">0</span>
+              </h3>
+              <div id="unansweredQueue"></div>
+              <h3>Agent performance</h3>
+              <div id="agentPerformance"></div>
+              <h3>Agent tracing</h3>
+              <div id="tracingStatus" class="hint">Checking LangSmith tracing…</div>
+              <button type="button" class="admin-refresh" id="adminRefresh">Refresh admin view</button>
+              <div class="hint" id="adminError" style="display:none;"></div>
+              <div class="hint">Admin only. Queries shown PII-masked.</div>
+            </div>
+          </section>
         </div>
       </div>
-    </div>
+    </main>
   </div>
 
 <script>
@@ -507,6 +1001,8 @@
     document.getElementById("appScreen").style.display   = "flex";
     document.getElementById("userName").textContent = user.name;
     document.getElementById("userRole").textContent = user.role;
+    document.getElementById("userInitials").textContent =
+      (user.name || "?").split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase();
     // Monitoring/evaluation/unanswered data is admin-only: employees
     // and managers get a clean chat + opportunity form.
     document.querySelectorAll(".admin-only").forEach(el => {
@@ -547,6 +1043,14 @@
     }
   });
 
+  // Demo account rows fill the login form (demo convenience only).
+  document.querySelectorAll(".demo-users tr[data-user]").forEach(row => {
+    row.addEventListener("click", () => {
+      document.getElementById("username").value = row.dataset.user;
+      document.getElementById("password").value = row.dataset.pass;
+    });
+  });
+
   // ---------- logout ----------
   document.getElementById("logoutBtn").addEventListener("click", async () => {
     try { await apiFetch("/logout", { method: "POST" }); } catch {}
@@ -578,6 +1082,9 @@
       summary.textContent = "How it answered" +
         (latencyMs != null ? ` (${latencyMs} ms)` : "");
       details.appendChild(summary);
+      const stepsEl = document.createElement("div");
+      stepsEl.className = "trace-steps";
+      details.appendChild(stepsEl);
       trace.forEach(step => {
         const row = document.createElement("div");
         row.className = "trace-step";
@@ -585,7 +1092,7 @@
         head.textContent = `${step.step}. ${step.agent} · ${step.action} [${step.status}] `;
         row.appendChild(head);
         row.appendChild(document.createTextNode(step.detail || ""));
-        details.appendChild(row);
+        stepsEl.appendChild(row);
       });
       div.appendChild(details);
     }
@@ -605,7 +1112,9 @@
       const data = await r.json();
       const badges = [];
       if (data.department) badges.push(`<span class="badge dept">${data.department}</span>`);
-      badges.push(`<span class="badge ${data.status === 'ok' ? 'ok' : 'denied'}">${data.status}</span>`);
+      const statusClass = ['ok', 'denied', 'no_answer', 'low_confidence']
+        .includes(data.status) ? data.status : 'denied';
+      badges.push(`<span class="badge ${statusClass}">${data.status}</span>`);
       if (data.confidence != null) {
         badges.push(`<span class="badge dept">confidence ${data.confidence}</span>`);
       }
@@ -744,14 +1253,20 @@
       }
       queue.forEach(entry => {
         const item = document.createElement("div");
-        item.className = "queue-item";
+        item.className = "queue-item q-" + (entry.status || "");
         const head = document.createElement("div");
         head.className = "q-head";
-        head.textContent =
-          `${entry.user || "Unknown"} (${entry.role || "?"}) · ` +
-          `${entry.department} · ${entry.status}`;
+        const headText = document.createElement("span");
+        headText.textContent =
+          `${entry.user || "Unknown"} (${entry.role || "?"}) · ${entry.department}`;
+        head.appendChild(headText);
+        const pill = document.createElement("span");
+        pill.className = "q-status " + (entry.status || "");
+        pill.textContent = entry.status || "";
+        head.appendChild(pill);
         item.appendChild(head);
         const when = document.createElement("div");
+        when.className = "q-when";
         when.textContent = new Date(entry.ts).toLocaleString() +
           (entry.confidence != null ? ` · confidence ${entry.confidence}` : "");
         item.appendChild(when);
@@ -788,7 +1303,7 @@
       const depts = Object.keys(perf);
       if (!depts.length) {
         const row = document.createElement("div");
-        row.className = "perf-row";
+        row.className = "perf-empty";
         row.textContent = "No requests yet.";
         perfEl.appendChild(row);
       }
@@ -797,12 +1312,20 @@
         const row = document.createElement("div");
         row.className = "perf-row";
         const left = document.createElement("span");
+        left.className = "perf-dept";
         left.textContent = dept;
+        const bar = document.createElement("div");
+        bar.className = "perf-bar";
+        const fill = document.createElement("div");
+        fill.className = "perf-bar-fill";
+        fill.style.width = Math.round((d.success_rate || 0) * 100) + "%";
+        bar.appendChild(fill);
         const right = document.createElement("b");
         right.textContent =
           `${d.requests} req · ${Math.round(d.success_rate * 100)}% ok` +
           (d.avg_latency_ms != null ? ` · avg ${d.avg_latency_ms} ms` : "");
         row.appendChild(left);
+        row.appendChild(bar);
         row.appendChild(right);
         perfEl.appendChild(row);
       });

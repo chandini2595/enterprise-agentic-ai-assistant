@@ -230,7 +230,7 @@ visible so the trace tree is useful in a walkthrough.
 | `llm_client_5.py` | LLM wrapper (mock + OpenAI) |
 | `analytics_9.py` | Adoption metrics, agent performance, unanswered queue |
 | `tracing_35.py` | LangSmith agent tracing: env gating, status, input redaction |
-| `ui_20.html` | Chat UI: chips, trace panel, opportunity form, admin panel |
+| `ui_20.html` | Enterprise SaaS-style UI (single file, no CDNs): sidebar shell, chat with chips + trace timeline, automation opportunity form, adoption analytics, admin queue/performance/tracing cards |
 
 ## Run locally
 
