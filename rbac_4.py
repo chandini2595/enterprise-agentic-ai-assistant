@@ -9,7 +9,12 @@ exposed to IT admins. I enforced RBAC at the agent-routing layer so the
 router agent refuses to dispatch to a department the user can't access."
 """
 
-from config_1 import ROLE_ACCESS, ROLES
+from config_1 import ADMIN_ROLES, ROLE_ACCESS, ROLES
+
+
+def is_admin(role: str | None) -> bool:
+    """True for admin roles (hr/legal/it_admin); managers are not admins."""
+    return role in ADMIN_ROLES
 
 
 class AccessDenied(Exception):

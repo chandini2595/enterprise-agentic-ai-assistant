@@ -145,7 +145,8 @@ def test_me_returns_logged_in_user():
 
 
 def test_analytics_endpoint_returns_summary():
-    headers = auth_headers("priya")
+    # /analytics is admin-only; sam is it_admin.
+    headers = auth_headers("sam")
     client.post("/ask", headers=headers, json={"query": "leave policy"})
     r = client.get("/analytics", headers=headers)
     assert r.status_code == 200

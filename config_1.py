@@ -14,17 +14,25 @@ DEPARTMENTS = ["HR", "LEGAL", "IT", "AUTOMATION", "QA", "MONITORING"]
 # Roles allowed in the system (used by RBAC)
 ROLES = ["employee", "manager", "hr_admin", "legal_admin", "it_admin"]
 
-# Which roles can access which department's knowledge base
-# AUTOMATION / QA / MONITORING are open to every demo role so the full
-# automation lifecycle can be showcased in one login. In production,
-# QA and MONITORING would be restricted to analyst/admin roles.
-_SHOWCASE = ["AUTOMATION", "QA", "MONITORING"]
+# Admin roles: only admins may see monitoring / evaluation /
+# unanswered-request data (who asked, what went unanswered, agent
+# performance). A manager is deliberately NOT an admin.
+ADMIN_ROLES = {"hr_admin", "legal_admin", "it_admin"}
+
+# Classification confidence below this is flagged "low_confidence" and
+# queued for admin follow-up even though an answer was produced.
+LOW_CONFIDENCE_THRESHOLD = 0.34
+
+# Which roles can access which department. AUTOMATION is open to every
+# role (anyone can propose/score an automation opportunity); QA and
+# MONITORING are admin-only, matching the /eval, /analytics and
+# /admin/* API restrictions.
 ROLE_ACCESS = {
-    "employee":    ["HR", "IT"] + _SHOWCASE,              # regular employees: HR + IT self-service
-    "manager":     ["HR", "IT", "LEGAL"] + _SHOWCASE,     # managers also see legal policies
-    "hr_admin":    ["HR"] + _SHOWCASE,
-    "legal_admin": ["LEGAL"] + _SHOWCASE,
-    "it_admin":    ["IT"] + _SHOWCASE,
+    "employee":    ["HR", "IT", "AUTOMATION"],
+    "manager":     ["HR", "IT", "LEGAL", "AUTOMATION"],
+    "hr_admin":    ["HR", "AUTOMATION", "QA", "MONITORING"],
+    "legal_admin": ["LEGAL", "AUTOMATION", "QA", "MONITORING"],
+    "it_admin":    ["IT", "AUTOMATION", "QA", "MONITORING"],
 }
 
 # LLM settings (we use a mock LLM by default so the demo runs without a key)

@@ -5,6 +5,7 @@ from router_agent_8 import route
 
 EMPLOYEE = {"name": "Priya Sharma", "role": "employee", "employee_id": "E1001"}
 MANAGER = {"name": "Rahul Verma", "role": "manager", "employee_id": "E1002"}
+ADMIN = {"name": "Sam Lee", "role": "it_admin", "employee_id": "E4001"}
 
 
 def _nodes(result):
@@ -99,11 +100,11 @@ def test_automation_routing_through_graph():
 
 
 def test_qa_and_monitoring_nodes():
-    qa = run_graph("Run evaluation", dict(EMPLOYEE))
+    qa = run_graph("Run evaluation", dict(ADMIN))
     assert qa["department"] == "QA"
     assert "qa_agent" in _nodes(qa)
 
-    monitoring = run_graph("Show adoption metrics", dict(EMPLOYEE))
+    monitoring = run_graph("Show adoption metrics", dict(ADMIN))
     assert monitoring["department"] == "MONITORING"
     assert "monitoring_agent" in _nodes(monitoring)
     assert "Total requests" in monitoring["answer"]

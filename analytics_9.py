@@ -1,41 +1,84 @@
 """
 analytics_9.py
 --------------
-Adoption analytics. Tracks every request so we can show leadership how
-much manual ticket triage the assistant is replacing.
+Adoption analytics + admin unanswered-request queue.
 
-Interview talking point:
-"Adoption metrics were part of the business case. I log every request
-with department, status, and timestamp. The /analytics endpoint exposes
-a summary dashboard - this is how we measured the 60% drop in manual
-triage time."
+Every request is logged (in-memory; a database/warehouse in
+production) so admins can answer two questions:
+
+1. How are the agents performing?  -> summary() / agent_performance()
+2. Who did NOT get an answer, so a human can follow up?
+   -> unanswered() / mark_resolved()
+
+Privacy: only the PII-masked query is stored, never the raw query,
+and the queue/overview endpoints that expose it are admin-only
+(see main_10.py). Statuses: "ok", "denied" (guardrail/RBAC),
+"no_answer" (specialist fallback), "low_confidence" (answered, but
+classification confidence below config_1.LOW_CONFIDENCE_THRESHOLD).
+The last three are the unanswered queue until an admin resolves them.
 """
 
+import itertools
+import math
 from collections import Counter
 from datetime import datetime, timezone
 
 # In-memory log. In production this would be a database or warehouse.
 _REQUEST_LOG: list[dict] = []
+_ID_COUNTER = itertools.count(1)
+
+UNANSWERED_STATUSES = ("denied", "no_answer", "low_confidence")
 
 
-def log_request(user: dict, department: str, status: str) -> None:
-    _REQUEST_LOG.append({
+def log_request(
+    user: dict,
+    department: str,
+    status: str,
+    *,
+    masked_query: str | None = None,
+    confidence: float | None = None,
+    reason: str | None = None,
+    tools_used: list | None = None,
+    latency_ms: float | None = None,
+) -> dict:
+    """Append one request entry and return it.
+
+    ``masked_query`` must already be PII-masked by the caller (the
+    router passes the post-guardrail query); the raw query is never
+    accepted here.
+    """
+    entry = {
+        "id": next(_ID_COUNTER),
         "ts": datetime.now(timezone.utc).isoformat(),
         "user": user.get("name"),
+        "employee_id": user.get("employee_id"),
         "role": user.get("role"),
         "department": department,
         "status": status,
-    })
+        "confidence": confidence,
+        "masked_query": masked_query,
+        "reason": reason,
+        "tools_used": list(tools_used or []),
+        "latency_ms": latency_ms,
+        # Unanswered entries start unresolved so admins can follow up;
+        # answered ones need no follow-up (None = not applicable).
+        "resolved": False if status in UNANSWERED_STATUSES else None,
+        "resolved_by": None,
+        "resolved_at": None,
+        "resolution_note": None,
+    }
+    _REQUEST_LOG.append(entry)
+    return entry
 
 
 def summary() -> dict:
-    """Return aggregate stats for the dashboard."""
+    """Return aggregate stats for the (admin-only) dashboard."""
     total = len(_REQUEST_LOG)
     by_dept = Counter(r["department"] for r in _REQUEST_LOG)
     by_status = Counter(r["status"] for r in _REQUEST_LOG)
 
     # A simple proxy metric: assume each auto-answered ticket saves
-    # ~10 minutes of manual triage.
+    # ~10 minutes of manual triage (estimate, stated in the UI/README).
     minutes_saved = by_status.get("ok", 0) * 10
 
     return {
@@ -43,8 +86,98 @@ def summary() -> dict:
         "by_department": dict(by_dept),
         "by_status": dict(by_status),
         "estimated_minutes_saved": minutes_saved,
+        "unanswered_count": len(unanswered()),
     }
 
 
 def recent(n: int = 10) -> list[dict]:
-    return _REQUEST_LOG[-n:]
+    return [dict(r) for r in _REQUEST_LOG[-n:]]
+
+
+def unanswered(
+    status_filter: str | None = None,
+    department: str | None = None,
+) -> list[dict]:
+    """Unresolved denied/no-answer/low-confidence entries, newest first.
+
+    This is the admin follow-up queue: people who did not get a
+    satisfactory answer. Copies are returned so callers cannot mutate
+    the log.
+    """
+    entries = [
+        r for r in _REQUEST_LOG
+        if r["status"] in UNANSWERED_STATUSES and not r["resolved"]
+    ]
+    if status_filter:
+        entries = [r for r in entries if r["status"] == status_filter]
+    if department:
+        entries = [
+            r for r in entries
+            if r["department"].upper() == department.upper()
+        ]
+    return [dict(r) for r in reversed(entries)]
+
+
+def mark_resolved(
+    entry_id: int,
+    admin_user: dict,
+    note: str | None = None,
+) -> dict | None:
+    """Mark an unanswered entry resolved by an admin; None if unknown.
+
+    Idempotent: resolving an already-resolved entry returns it as-is.
+    """
+    for entry in _REQUEST_LOG:
+        if entry["id"] == entry_id:
+            if not entry["resolved"]:
+                entry["resolved"] = True
+                entry["resolved_by"] = admin_user.get("name")
+                entry["resolved_at"] = datetime.now(
+                    timezone.utc
+                ).isoformat()
+                entry["resolution_note"] = note
+            return dict(entry)
+    return None
+
+
+def _percentile(values: list[float], pct: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    index = max(0, math.ceil(pct / 100 * len(ordered)) - 1)
+    return round(ordered[index], 1)
+
+
+def agent_performance() -> dict:
+    """Per-department (per-agent) performance for the admin overview."""
+    departments: dict[str, list[dict]] = {}
+    for entry in _REQUEST_LOG:
+        departments.setdefault(entry["department"], []).append(entry)
+
+    performance = {}
+    for department, entries in departments.items():
+        by_status = Counter(r["status"] for r in entries)
+        latencies = [
+            r["latency_ms"] for r in entries if r["latency_ms"] is not None
+        ]
+        total = len(entries)
+        performance[department] = {
+            "requests": total,
+            "ok": by_status.get("ok", 0),
+            "denied": by_status.get("denied", 0),
+            "no_answer": by_status.get("no_answer", 0),
+            "low_confidence": by_status.get("low_confidence", 0),
+            "success_rate": round(by_status.get("ok", 0) / total, 4)
+            if total else 0.0,
+            "avg_latency_ms": round(sum(latencies) / len(latencies), 1)
+            if latencies else None,
+            "p95_latency_ms": _percentile(latencies, 95),
+        }
+    return performance
+
+
+def reset_log() -> None:
+    """Clear the log and id counter (tests)."""
+    global _ID_COUNTER
+    _REQUEST_LOG.clear()
+    _ID_COUNTER = itertools.count(1)

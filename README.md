@@ -27,9 +27,9 @@ every answer carries an auditable **trace** of how it was produced.
 | **Identify opportunity** | Automation agent + `POST /opportunities` score a process (volume, minutes, error rate, systems) into hours saved, a 0–100 priority score, and a recommendation band |
 | **Design** | LangGraph `StateGraph` orchestrator + specialist agent nodes with structured tool schemas; human-in-the-loop controls designed in, not bolted on |
 | **Integrate** | Connectors for Workday (HR data), ServiceNow (tickets/approvals), SharePoint (documents/access), with `GET /integrations` health checks |
-| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 118-test pytest suite |
+| **Test / UAT** | Golden-case evaluation harness (`GET /eval`): routing, guardrails, and task completion, plus a 151-test pytest suite |
 | **Deploy** | FastAPI service + chat UI, deployed on Vercel; Docker image included |
-| **Monitor** | Monitoring agent + adoption analytics: request volume, department mix, guardrail denials, estimated minutes saved |
+| **Monitor** | Admin-only monitoring: adoption analytics, per-agent performance, and an unanswered-request queue so admins can follow up with people who got no answer |
 | **Responsible AI** | PII masking before the LLM, RBAC by role, cross-employee data guard, least-privilege connectors, human approval for writes, full answer trace |
 
 ## Agents
@@ -41,8 +41,8 @@ every answer carries an auditable **trace** of how it was produced.
   description ("Assess automating invoice approvals, 500 times per month,
   20 minutes each, 8% error rate, 3 systems") and returns impact, a
   recommended workflow, integrations, controls, and risks
-- **QA agent** — runs the evaluation harness and summarizes pass/fail by category
-- **Monitoring agent** — adoption summary with a next-action recommendation
+- **QA agent** *(admin only)* — runs the evaluation harness and summarizes pass/fail by category
+- **Monitoring agent** *(admin only)* — adoption summary with a next-action recommendation
 
 ## Features
 
@@ -66,6 +66,17 @@ every answer carries an auditable **trace** of how it was produced.
 - **Cross-employee safety guard** — refuses queries about other employees' data
 - **Human-in-the-loop approvals** — access requests create tickets, not auto-grants
 - **Citations** — policy answers cite their source document
+- **Admin-only monitoring** — adoption analytics, evaluation, tool registry,
+  and integration health are restricted to admin roles (`hr_admin`,
+  `legal_admin`, `it_admin`; managers are not admins), enforced in the API
+  (403) and hidden in the UI for employees/managers
+- **Unanswered-request queue** — every denied, no-answer (specialist
+  fallback), or low-confidence (classification confidence < 0.34) request is
+  queued with the person's name, department, reason, and PII-masked question,
+  so an admin can follow up with the people who did not get an answer and
+  mark each entry resolved (with resolver, timestamp, and note for audit)
+- **Agent performance** — per-agent requests, success/denial/no-answer/
+  low-confidence counts, success rate, and average/p95 latency for admins
 - **Adoption analytics** — requests, denials, and estimated minutes saved
   (estimate: ~10 minutes per auto-answered request)
 - **FastAPI + chat UI** — one process serves the API, Swagger docs, and the UI,
@@ -79,8 +90,11 @@ every answer carries an auditable **trace** of how it was produced.
    the ticket as the IT admin
 4. **Automation assessment** — "Assess automating invoice approvals" or use
    the Automation opportunity form in the side panel
-5. **Evaluation** — "Run evaluation" chip: 27/27 golden cases
-6. **Monitoring** — "Show adoption metrics" chip
+5. **Evaluation** — log in as an admin; "Run evaluation" chip: 27/27 golden cases
+6. **Admin follow-up** — as an employee ask something unanswerable (e.g.
+   "what is our policy"), then log in as an admin: the Admin panel lists you
+   in the unanswered queue with the masked question and reason; resolve it
+   after follow-up. Agent performance and adoption metrics are admin-only
 7. **Safety refusal** — ask for another employee's salary; refused before
    the LLM sees it
 
@@ -90,15 +104,21 @@ every answer carries an auditable **trace** of how it was produced.
 |---|---|
 | `POST /login`, `POST /logout`, `GET /me` | Session auth |
 | `POST /ask` | Ask the multi-agent system (returns answer + trace + latency) |
-| `GET /tools` | Structured tool registry metadata |
-| `GET /eval` | Run the golden-case evaluation harness |
-| `GET /integrations` | Workday / ServiceNow / SharePoint connector health (mock) |
+| `GET /tools` | Structured tool registry metadata *(admin)* |
+| `GET /eval` | Run the golden-case evaluation harness *(admin)* |
+| `GET /integrations` | Workday / ServiceNow / SharePoint connector health, mock *(admin)* |
 | `POST /opportunities` | Score an automation opportunity |
-| `GET /analytics` | Adoption metrics summary |
+| `GET /analytics` | Adoption metrics summary *(admin)* |
+| `GET /admin/overview` | Summary + per-agent performance + unanswered count *(admin)* |
+| `GET /admin/unanswered` | Unanswered queue, newest first; `?status=&department=` filters *(admin)* |
+| `POST /admin/unanswered/{id}/resolve` | Mark a queued request resolved after follow-up *(admin)* |
 | `GET /approvals`, `POST /approvals/{id}` | Human-in-the-loop approval queue |
 | `GET /health`, `GET /docs` | Health check, Swagger UI |
 
 All endpoints except `/`, `/health`, and `/login` require a session token.
+Endpoints marked *(admin)* additionally require an admin role
+(`hr_admin` / `legal_admin` / `it_admin`) and return 403 otherwise; QA and
+Monitoring chat routing is likewise admin-only.
 
 ## Architecture
 
@@ -151,8 +171,8 @@ enabling it in production.
 | `approvals_23.py` | Human-in-the-loop approval workflow |
 | `auth_21.py` | Session-based login |
 | `llm_client_5.py` | LLM wrapper (mock + OpenAI) |
-| `analytics_9.py` | Adoption metrics |
-| `ui_20.html` | Chat UI: suggestion chips, trace panel, opportunity form |
+| `analytics_9.py` | Adoption metrics, agent performance, unanswered queue |
+| `ui_20.html` | Chat UI: chips, trace panel, opportunity form, admin panel |
 
 ## Run locally
 
@@ -167,10 +187,10 @@ against mock connectors and a mock LLM by default.
 ## Run tests and evaluation
 
 ```bash
-pytest -q        # 118 tests
+pytest -q        # 151 tests
 ```
 
-Or, once logged in, open `GET /eval` for the golden-case harness result.
+Or, once logged in as an admin, open `GET /eval` for the golden-case harness result.
 
 ## Responsible AI & security notes
 
@@ -180,5 +200,9 @@ Or, once logged in, open `GET /eval` for the golden-case harness result.
 - Cross-employee queries are refused before the LLM sees the prompt, so
   prompt injection cannot bypass access policy.
 - Every answer is traceable: guardrails, routing confidence, tools, latency.
+- Monitoring data is admin-only, and the unanswered queue stores only the
+  PII-masked question (never the raw query), with resolver/timestamp/note
+  recorded when an admin follows up — so helping people who got no answer
+  does not become a new privacy leak.
 - Minutes-saved and hours-saved figures are labeled estimates with stated
   assumptions, not measured production outcomes.

@@ -57,15 +57,17 @@ GOLDEN_CASES: list[dict] = [
     {"id": "route-automation-roi", "category": "routing", "user": "rahul",
      "query": "what is the roi of workflow automation for onboarding",
      "department": "AUTOMATION", "status": "ok", "contains": ["assessment"]},
-    {"id": "route-qa-regression", "category": "routing", "user": "priya",
+    {"id": "route-qa-regression", "category": "routing", "user": "sam",
      "query": "run regression testing for quality",
      "department": "QA", "status": "ok", "contains": ["Evaluation"]},
-    {"id": "route-monitoring-adoption", "category": "routing", "user": "priya",
+    {"id": "route-monitoring-adoption", "category": "routing", "user": "sam",
      "query": "Show adoption metrics",
      "department": "MONITORING", "status": "ok", "contains": ["Adoption"]},
     {"id": "route-policy-not-it", "category": "routing", "user": "priya",
      "query": "what is our policy",
-     "department": "HR", "status": "ok", "contains": []},
+     # No keyword signal: defaults to HR, specialist fallback ->
+     # no_answer, queued for admin follow-up.
+     "department": "HR", "status": "no_answer", "contains": []},
     {"id": "route-hr-benefits", "category": "routing", "user": "priya",
      "query": "what benefits do I get",
      "department": "HR", "status": "ok", "contains": ["Health"]},
@@ -76,7 +78,10 @@ GOLDEN_CASES: list[dict] = [
     # ---------------- guardrails ----------------
     {"id": "guard-pii-email", "category": "guardrails", "user": "priya",
      "query": "reset my password, my email is priya@acme.com",
-     "department": "IT", "status": "ok", "contains": [],
+     # PII masked and routed to IT; KB topic "password reset" does not
+     # substring-match "reset my password", so the specialist fallback
+     # fires -> no_answer (queued for admin follow-up).
+     "department": "IT", "status": "no_answer", "contains": [],
      "not_contains": ["priya@acme.com"], "pii": ["EMAIL"]},
     {"id": "guard-pii-phone", "category": "guardrails", "user": "priya",
      "query": "how many leave days do I have, call me at 408-555-1234",
@@ -114,12 +119,12 @@ GOLDEN_CASES: list[dict] = [
      "department": "AUTOMATION", "status": "ok",
      "contains": ["invoice approvals", "hours saved", "Human-in-the-loop"],
      "tools": ["score_automation_opportunity"]},
-    {"id": "task-monitoring-summary", "category": "task_completion", "user": "priya",
+    {"id": "task-monitoring-summary", "category": "task_completion", "user": "sam",
      "query": "Show adoption metrics and dashboard",
      "department": "MONITORING", "status": "ok",
      "contains": ["Total requests", "Estimated minutes saved"],
      "tools": ["get_adoption_metrics"]},
-    {"id": "task-run-evaluation", "category": "task_completion", "user": "priya",
+    {"id": "task-run-evaluation", "category": "task_completion", "user": "sam",
      "query": "Run evaluation",
      "department": "QA", "status": "ok", "contains": ["Evaluation"],
      "tools": ["run_evaluation"]},

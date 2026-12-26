@@ -4,6 +4,7 @@ from eval_28 import GOLDEN_CASES, run_evaluation
 from router_agent_8 import classify_intent, route
 
 EMPLOYEE = {"name": "Priya Sharma", "role": "employee", "employee_id": "E1001"}
+ADMIN = {"name": "Sam Lee", "role": "it_admin", "employee_id": "E4001"}
 
 
 def test_evaluation_harness_passes_all_golden_cases():
@@ -71,6 +72,6 @@ def test_automation_agent_assessment_via_router():
 
 
 def test_monitoring_agent_via_router():
-    result = route("Show adoption metrics", dict(EMPLOYEE))
+    result = route("Show adoption metrics", dict(ADMIN))
     assert result["department"] == "MONITORING"
     assert "Total requests" in result["answer"]

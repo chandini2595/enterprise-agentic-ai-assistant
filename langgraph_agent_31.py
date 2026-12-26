@@ -53,7 +53,12 @@ from langgraph.graph import END, START, StateGraph
 from agents_7 import AGENTS
 from analytics_9 import log_request
 from auth_21 import USERS
-from config_1 import ENABLE_ANALYTICS, ENABLE_PII_FILTER, ENABLE_RBAC
+from config_1 import (
+    ENABLE_ANALYTICS,
+    ENABLE_PII_FILTER,
+    ENABLE_RBAC,
+    LOW_CONFIDENCE_THRESHOLD,
+)
 from personal_data_guard_24 import is_cross_employee_query
 from pii_filter_3 import mask_pii
 from rbac_4 import AccessDenied, enforce_access
@@ -71,6 +76,9 @@ class AgentState(TypedDict, total=False):
     confidence: Optional[float]
     answer: Optional[str]
     status: str
+    # Why a request was denied / unanswered / low-confidence; surfaced
+    # to admins in the unanswered queue (analytics_9.unanswered).
+    reason: Optional[str]
     tools_used: list
     # Reducer: nodes return {"trace": [step]} and steps accumulate.
     trace: Annotated[list, operator.add]
@@ -131,6 +139,7 @@ def cross_employee_guard(state: AgentState) -> dict:
             "status": "denied",
             "department": "SAFETY",
             "answer": reason,
+            "reason": reason,
             "trace": [_step(
                 state, "cross_employee_guard", "guardrail:personal_data",
                 "cross_employee_check", "denied", reason,
@@ -171,6 +180,7 @@ def rbac_check(state: AgentState) -> dict:
         return {
             "status": "denied",
             "answer": str(e),
+            "reason": str(e),
             "trace": [_step(
                 state, "rbac_check", "guardrail:rbac", "enforce_access",
                 "denied", str(e),
@@ -192,11 +202,35 @@ def _make_agent_node(department: str):
         agent = AGENTS[department]
         answer = agent.answer(state["safe_query"], state["user"])
         tools_used = list(getattr(agent, "last_tools", []) or [])
+
+        # Outcome classification for the admin unanswered queue:
+        # a specialist fallback means the person got no real answer;
+        # a low-confidence classification is queued for review even
+        # though an answer was produced. no_answer wins over
+        # low_confidence (it is the more actionable signal).
+        status, reason = "ok", None
+        if "don't have a specific" in answer.lower() and \
+                "reach out to" in answer.lower():
+            status = "no_answer"
+            reason = (
+                f"{department} agent had no matching policy/answer; "
+                "employee was referred to the team directly."
+            )
+        elif (state.get("confidence") is not None
+              and state["confidence"] < LOW_CONFIDENCE_THRESHOLD):
+            status = "low_confidence"
+            reason = (
+                f"Classification confidence {state['confidence']:.2f} "
+                f"below threshold {LOW_CONFIDENCE_THRESHOLD}; "
+                "answer needs admin review."
+            )
+
         steps = [_step(
-            state, node_name, f"agent:{department.lower()}", "answer", "ok",
+            state, node_name, f"agent:{department.lower()}", "answer", status,
             f"{type(agent).__name__} answered"
             + (f" using tool(s): {', '.join(tools_used)}."
-               if tools_used else "."),
+               if tools_used else ".")
+            + (f" Flagged {status} for admin follow-up." if reason else ""),
         )]
         # Tool steps continue the numbering after the agent step.
         for offset, tool_name in enumerate(tools_used, start=1):
@@ -206,22 +240,51 @@ def _make_agent_node(department: str):
             )
             tool_step["step"] += offset
             steps.append(tool_step)
-        return {"answer": answer, "tools_used": tools_used, "trace": steps}
+        return {
+            "answer": answer,
+            "status": status,
+            "reason": reason,
+            "tools_used": tools_used,
+            "trace": steps,
+        }
 
     agent_node.__name__ = node_name
     return agent_node
 
 
 def analytics_log(state: AgentState) -> dict:
-    """Terminal node (all paths): adoption analytics, then END."""
+    """Terminal node (all paths): adoption analytics, then END.
+
+    Logs the rich entry admins use for monitoring and the unanswered
+    queue. Only the PII-masked query is stored - re-masked here so the
+    guarantee holds even if the PII guardrail were disabled.
+    """
     if not ENABLE_ANALYTICS:
         return {}
     department = state.get("department") or "SAFETY"
     status = state.get("status", "ok")
-    log_request(state["user"], department, status=status)
+    masked_query, _ = mask_pii(state.get("safe_query") or state["query"])
+    latency_ms = None
+    if state.get("started_at") is not None:
+        latency_ms = round(
+            (time.perf_counter() - state["started_at"]) * 1000, 1
+        )
+    log_request(
+        state["user"],
+        department,
+        status=status,
+        masked_query=masked_query,
+        confidence=state.get("confidence"),
+        reason=state.get("reason"),
+        tools_used=state.get("tools_used", []),
+        latency_ms=latency_ms,
+    )
     return {"trace": [_step(
         state, "analytics_log", "analytics", "log_request", "ok",
-        f"Logged {department} request with status '{status}'.",
+        f"Logged {department} request with status '{status}'"
+        + ("; queued for admin follow-up."
+           if status in ("denied", "no_answer", "low_confidence")
+           else "."),
     )]}
 
 
@@ -311,6 +374,7 @@ def run_graph(query: str, user: dict) -> dict:
         "confidence": None,
         "answer": None,
         "status": "ok",
+        "reason": None,
         "tools_used": [],
         "trace": [],
         "started_at": started,

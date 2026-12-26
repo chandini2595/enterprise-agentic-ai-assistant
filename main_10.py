@@ -24,7 +24,14 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from router_agent_8 import route
-from analytics_9 import summary, recent
+from analytics_9 import (
+    agent_performance,
+    mark_resolved,
+    recent,
+    summary,
+    unanswered,
+)
+from rbac_4 import is_admin
 from auth_21 import login, logout, get_user_from_token
 from approvals_23 import list_approvals, decide
 from tools_27 import list_tools, execute_tool, ToolError
@@ -63,6 +70,25 @@ def current_user(authorization: str | None = Header(default=None)) -> dict:
     user = get_user_from_token(token)
     if not user:
         raise HTTPException(status_code=401, detail="Invalid or expired session")
+    return user
+
+
+def require_admin(user: dict = Depends(current_user)) -> dict:
+    """Monitoring/evaluation/unanswered data is admin-only.
+
+    Admins (hr_admin, legal_admin, it_admin) need to see who did not
+    get an answer and how agents perform; employees and managers do
+    not. The role comes from the session, never the request.
+    """
+    if not is_admin(user.get("role")):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Admin role required: monitoring, evaluation, and "
+                "unanswered-request data are restricted to admin roles "
+                "(hr_admin, legal_admin, it_admin)."
+            ),
+        )
     return user
 
 
@@ -113,8 +139,8 @@ def ask(req: AskRequest, user: dict = Depends(current_user)):
 
 
 @app.get("/analytics")
-def analytics(user: dict = Depends(current_user)):
-    """Adoption dashboard data. Also requires login."""
+def analytics(user: dict = Depends(require_admin)):
+    """Adoption dashboard data. Admin only."""
     return {"summary": summary(), "recent": recent(10)}
 
 
@@ -158,19 +184,19 @@ def decide_approval(
 # Automation lifecycle: tools, evaluation, integrations, opportunities
 # ---------------------------------------------------------------------------
 @app.get("/tools")
-def tools(user: dict = Depends(current_user)):
+def tools(user: dict = Depends(require_admin)):
     """Structured tool registry metadata (names, descriptions, schemas)."""
     return {"tools": list_tools()}
 
 
 @app.get("/eval")
-def evaluation(user: dict = Depends(current_user)):
+def evaluation(user: dict = Depends(require_admin)):
     """Run the golden-case evaluation harness (routing/guardrails/tasks)."""
     return execute_tool("run_evaluation")
 
 
 @app.get("/integrations")
-def integrations(user: dict = Depends(current_user)):
+def integrations(user: dict = Depends(require_admin)):
     """Connector health for Workday / ServiceNow / SharePoint (mock demo)."""
     return execute_tool("check_integration_health")
 
@@ -216,3 +242,48 @@ def score_opportunity(req: OpportunityRequest, user: dict = Depends(current_user
             "Audit logging and evaluation gate before promotion",
         ],
     }
+
+
+# ---------------------------------------------------------------------------
+# Admin monitoring: unanswered queue + agent performance (admin only)
+# ---------------------------------------------------------------------------
+@app.get("/admin/overview")
+def admin_overview(user: dict = Depends(require_admin)):
+    """Admin dashboard: adoption summary, per-agent performance, and
+    how many people are waiting for follow-up."""
+    queue = unanswered()
+    return {
+        "summary": summary(),
+        "agent_performance": agent_performance(),
+        "unanswered_count": len(queue),
+    }
+
+
+@app.get("/admin/unanswered")
+def admin_unanswered(
+    status: str | None = None,
+    department: str | None = None,
+    user: dict = Depends(require_admin),
+):
+    """People who did not get a satisfactory answer (denied /
+    no-answer / low-confidence), newest first, PII-masked queries
+    only, so an admin can follow up with them."""
+    queue = unanswered(status_filter=status, department=department)
+    return {"unanswered": queue, "count": len(queue)}
+
+
+class ResolveRequest(BaseModel):
+    note: str | None = None
+
+
+@app.post("/admin/unanswered/{entry_id}/resolve")
+def admin_resolve_unanswered(
+    entry_id: int,
+    req: ResolveRequest | None = None,
+    user: dict = Depends(require_admin),
+):
+    """Mark an unanswered request resolved after human follow-up."""
+    entry = mark_resolved(entry_id, user, note=req.note if req else None)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Entry not found")
+    return {"resolved": entry, "unanswered_count": len(unanswered())}

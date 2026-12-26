@@ -307,6 +307,23 @@
     .opp-form button { width: 100%; margin-top: 14px; padding: 10px; background: #2563eb;
                        color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; }
     .opp-result { margin-top: 12px; font-size: 13px; line-height: 1.55; color: #1f2937; }
+    .admin-only { display: none; }
+    .admin-panel { margin-top: 4px; }
+    .admin-panel h3 { font-size: 13px; font-weight: 700; color: #111827; margin: 14px 0 8px; }
+    .queue-item { border: 1px solid #fecaca; background: #fff7f7; border-radius: 8px;
+                  padding: 10px; margin-bottom: 8px; font-size: 12px; color: #374151; }
+    .queue-item .q-head { font-weight: 700; color: #991b1b; margin-bottom: 2px; }
+    .queue-item .q-query { color: #111827; margin: 4px 0; word-break: break-word; }
+    .queue-item .q-reason { color: #6b7280; }
+    .queue-item button { margin-top: 8px; background: #991b1b; color: white; border: none;
+                         border-radius: 6px; padding: 5px 10px; font-size: 12px;
+                         font-weight: 600; cursor: pointer; }
+    .queue-empty { font-size: 12px; color: #065f46; }
+    .perf-row { display: flex; justify-content: space-between; font-size: 12px;
+                padding: 4px 0; color: #4b5563; border-bottom: 1px solid #f3f4f6; }
+    .perf-row b { color: #111827; }
+    .admin-refresh { background: #1f2937; color: white; border: none; border-radius: 6px;
+                     padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
   </style>
 </head>
 <body>
@@ -371,8 +388,8 @@
           <button type="button" class="chip" data-query="What is our NDA policy?">NDA policy</button>
           <button type="button" class="chip" data-query="I need access to SharePoint">SharePoint access request</button>
           <button type="button" class="chip" data-query="Assess automating invoice approvals, 500 times per month, 20 minutes each, 8% error rate, 3 systems">Assess automating invoice approvals</button>
-          <button type="button" class="chip" id="chipEval">Run evaluation</button>
-          <button type="button" class="chip" id="chipMetrics">Show adoption metrics</button>
+          <button type="button" class="chip admin-only" id="chipEval">Run evaluation</button>
+          <button type="button" class="chip admin-only" id="chipMetrics">Show adoption metrics</button>
         </div>
         <form id="askForm" class="form-area">
           <input id="query" placeholder="Ask a question..." required autocomplete="off">
@@ -381,21 +398,21 @@
       </div>
 
       <div class="analytics-panel">
-        <h2>Adoption Analytics</h2>
-        <div class="stat">
+        <h2 class="admin-only">Adoption Analytics (admin)</h2>
+        <div class="stat admin-only">
           <div class="stat-label">Total requests handled</div>
           <div class="stat-value" id="statTotal">0</div>
         </div>
-        <div class="stat">
+        <div class="stat admin-only">
           <div class="stat-label">Estimated minutes saved</div>
           <div class="stat-value" id="statMinutes">0</div>
           <div class="hint">~10 min per auto-answered ticket</div>
         </div>
-        <div class="stat">
+        <div class="stat admin-only">
           <div class="stat-label">By department</div>
           <div id="statDept"></div>
         </div>
-        <div class="stat">
+        <div class="stat admin-only">
           <div class="stat-label">By status</div>
           <div id="statStatus"></div>
         </div>
@@ -415,6 +432,15 @@
             <button type="submit">Score opportunity</button>
           </form>
           <div id="oppResult" class="opp-result"></div>
+        </div>
+        <div class="stat admin-only admin-panel" id="adminPanel">
+          <div class="stat-label">Admin</div>
+          <h3>Unanswered requests — follow up (<span id="unansweredCount">0</span>)</h3>
+          <div id="unansweredQueue"></div>
+          <h3>Agent performance</h3>
+          <div id="agentPerformance"></div>
+          <button type="button" class="admin-refresh" id="adminRefresh" style="margin-top:10px;">Refresh admin view</button>
+          <div class="hint">Admin only. Queries shown PII-masked.</div>
         </div>
       </div>
     </div>
@@ -447,13 +473,27 @@
     document.getElementById("loginScreen").style.display = "flex";
     document.getElementById("appScreen").style.display   = "none";
   }
+  const ADMIN_ROLES = ["hr_admin", "legal_admin", "it_admin"];
+  let currentUser = null;
+  function isAdmin() {
+    return currentUser && ADMIN_ROLES.includes(currentUser.role);
+  }
+
   function showApp(user) {
+    currentUser = user;
     document.getElementById("loginScreen").style.display = "none";
     document.getElementById("appScreen").style.display   = "flex";
     document.getElementById("userName").textContent = user.name;
     document.getElementById("userRole").textContent = user.role;
+    // Monitoring/evaluation/unanswered data is admin-only: employees
+    // and managers get a clean chat + opportunity form.
+    document.querySelectorAll(".admin-only").forEach(el => {
+      el.style.display = isAdmin()
+        ? (el.classList.contains("chip") ? "inline-block" : "block")
+        : "none";
+    });
     document.getElementById("query").focus();
-    refreshAnalytics();
+    if (isAdmin()) { refreshAnalytics(); refreshAdmin(); }
   }
 
   // ---------- login ----------
@@ -543,7 +583,7 @@
       const data = await r.json();
       const badges = [];
       if (data.department) badges.push(`<span class="badge dept">${data.department}</span>`);
-      badges.push(`<span class="badge ${data.status === 'denied' ? 'denied' : 'ok'}">${data.status}</span>`);
+      badges.push(`<span class="badge ${data.status === 'ok' ? 'ok' : 'denied'}">${data.status}</span>`);
       if (data.confidence != null) {
         badges.push(`<span class="badge dept">confidence ${data.confidence}</span>`);
       }
@@ -553,7 +593,7 @@
       addMessage(
         data.status === "denied" ? "bot denied" : "bot",
         data.answer, badges.join(""), data.trace, data.latency_ms);
-      refreshAnalytics();
+      if (isAdmin()) { refreshAnalytics(); refreshAdmin(); }
     } catch (err) {
       if (err.message !== "unauthorized") {
         addMessage("bot denied", "Request failed: " + err.message);
@@ -604,7 +644,7 @@
         `Adoption: ${s.total_requests} total requests (${dept}). ` +
         `Estimated minutes saved: ${s.estimated_minutes_saved} ` +
         `(estimate: ~10 min per auto-answered request).`);
-      refreshAnalytics();
+      if (isAdmin()) refreshAnalytics();
     } catch (err) {
       if (err.message !== "unauthorized") addMessage("bot denied", "Metrics failed: " + err.message);
     }
@@ -637,6 +677,7 @@
 
   // ---------- analytics ----------
   async function refreshAnalytics() {
+    if (!isAdmin()) return;
     try {
       const r = await apiFetch("/analytics");
       const data = await r.json();
@@ -655,6 +696,96 @@
       });
     } catch (err) { /* already handled */ }
   }
+
+  // ---------- admin: unanswered queue + agent performance ----------
+  async function refreshAdmin() {
+    if (!isAdmin()) return;
+    try {
+      const [overviewR, queueR] = await Promise.all([
+        apiFetch("/admin/overview"),
+        apiFetch("/admin/unanswered"),
+      ]);
+      const overview = await overviewR.json();
+      const queue = (await queueR.json()).unanswered || [];
+      document.getElementById("unansweredCount").textContent = queue.length;
+
+      const queueEl = document.getElementById("unansweredQueue");
+      queueEl.innerHTML = "";
+      if (!queue.length) {
+        const empty = document.createElement("div");
+        empty.className = "queue-empty";
+        empty.textContent = "Everyone got an answer. Queue is clear.";
+        queueEl.appendChild(empty);
+      }
+      queue.forEach(entry => {
+        const item = document.createElement("div");
+        item.className = "queue-item";
+        const head = document.createElement("div");
+        head.className = "q-head";
+        head.textContent =
+          `${entry.user || "Unknown"} (${entry.role || "?"}) · ` +
+          `${entry.department} · ${entry.status}`;
+        item.appendChild(head);
+        const when = document.createElement("div");
+        when.textContent = new Date(entry.ts).toLocaleString() +
+          (entry.confidence != null ? ` · confidence ${entry.confidence}` : "");
+        item.appendChild(when);
+        const q = document.createElement("div");
+        q.className = "q-query";
+        q.textContent = entry.masked_query || "(no query stored)";
+        item.appendChild(q);
+        if (entry.reason) {
+          const reason = document.createElement("div");
+          reason.className = "q-reason";
+          reason.textContent = entry.reason;
+          item.appendChild(reason);
+        }
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = "Mark resolved";
+        btn.addEventListener("click", async () => {
+          btn.disabled = true;
+          try {
+            await apiFetch(`/admin/unanswered/${entry.id}/resolve`, {
+              method: "POST",
+              body: JSON.stringify({ note: "Followed up by admin" }),
+            });
+            refreshAdmin();
+          } catch (err) { btn.disabled = false; }
+        });
+        item.appendChild(btn);
+        queueEl.appendChild(item);
+      });
+
+      const perfEl = document.getElementById("agentPerformance");
+      perfEl.innerHTML = "";
+      const perf = overview.agent_performance || {};
+      const depts = Object.keys(perf);
+      if (!depts.length) {
+        const row = document.createElement("div");
+        row.className = "perf-row";
+        row.textContent = "No requests yet.";
+        perfEl.appendChild(row);
+      }
+      depts.forEach(dept => {
+        const d = perf[dept];
+        const row = document.createElement("div");
+        row.className = "perf-row";
+        const left = document.createElement("span");
+        left.textContent = dept;
+        const right = document.createElement("b");
+        right.textContent =
+          `${d.requests} req · ${Math.round(d.success_rate * 100)}% ok` +
+          (d.avg_latency_ms != null ? ` · avg ${d.avg_latency_ms} ms` : "");
+        row.appendChild(left);
+        row.appendChild(right);
+        perfEl.appendChild(row);
+      });
+    } catch (err) { /* already handled */ }
+  }
+
+  document.getElementById("adminRefresh")
+    .addEventListener("click", refreshAdmin);
 
   // ---------- boot ----------
   async function boot() {
